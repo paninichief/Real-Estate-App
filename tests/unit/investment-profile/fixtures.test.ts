@@ -107,6 +107,57 @@ describe("PROPERTY_INVESTMENT_PROFILES value/status honesty", () => {
   });
 });
 
+describe("Milestone 4 Part 2 Batch 1A (section B) — representative complete financial fixtures", () => {
+  const completeIds = ["prop-maple-514", "prop-oak-812", "prop-poplar-77", "prop-spruce-455"];
+
+  it("gives each of the four designated 'complete' properties a real, non-null value for every FinancialEngine-required expense field", () => {
+    for (const id of completeIds) {
+      const profile = getMockInvestmentProfile(id);
+      expect(profile).not.toBeNull();
+      if (!profile) continue;
+      expect(profile.expectedMonthlyRent.value).not.toBeNull();
+      expect(profile.propertyTaxesMonthly.value).not.toBeNull();
+      expect(profile.insuranceMonthly.value).not.toBeNull();
+      expect(profile.maintenanceReserveMonthly.value).not.toBeNull();
+      expect(profile.hoaMonthly.value).not.toBeNull();
+      expect(profile.utilitiesMonthly.value).not.toBeNull();
+      expect(profile.managementFeePercent.value).not.toBeNull();
+      expect(profile.vacancyRatePercent.value).not.toBeNull();
+    }
+  });
+
+  it("records a documented 'no HOA' / 'tenant-paid utilities' zero as an explicit default_assumption, never a bare/unlabeled zero", () => {
+    for (const id of completeIds) {
+      const profile = getMockInvestmentProfile(id);
+      expect(profile).not.toBeNull();
+      if (!profile) continue;
+      expect(profile.hoaMonthly.status).toBe("default_assumption");
+      expect(profile.hoaMonthly.note).toBeTruthy();
+      // Not every one of the four had a $0 utilities gap to fill (oak/poplar already had real owner-paid utility estimates) — only assert the zero-assumption shape for the ones that actually use it.
+      if (profile.utilitiesMonthly.value === 0) {
+        expect(profile.utilitiesMonthly.status).toBe("default_assumption");
+        expect(profile.utilitiesMonthly.note).toBeTruthy();
+      }
+    }
+  });
+
+  it("distinguishes a documented mock zero from a genuinely missing value elsewhere in the same fixture set", () => {
+    // prop-birch-215's utilitiesMonthly is still genuinely unknown (untouched by this batch) —
+    // contrast with prop-maple-514's explicit, documented $0 utilities assumption.
+    const birch = getMockInvestmentProfile("prop-birch-215");
+    const maple = getMockInvestmentProfile("prop-maple-514");
+    expect(birch).not.toBeNull();
+    expect(maple).not.toBeNull();
+    if (!birch || !maple) return;
+
+    expect(birch.utilitiesMonthly.status).toBe("not_available");
+    expect(birch.utilitiesMonthly.value).toBeNull();
+
+    expect(maple.utilitiesMonthly.status).toBe("default_assumption");
+    expect(maple.utilitiesMonthly.value).toBe(0);
+  });
+});
+
 describe("prop-cedar-340 profile (deliberately sparse property)", () => {
   const profile = getMockInvestmentProfile("prop-cedar-340");
 

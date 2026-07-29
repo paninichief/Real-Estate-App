@@ -3,6 +3,8 @@ import { calculateInvestorFinancials } from "@/lib/investor-analysis/calculate-i
 import * as formulas from "@/lib/financial-engine/formulas";
 import type { InvestorAnalysisValue, PropertyInvestmentProfile } from "@/types/investment-profile";
 import type { NormalizedProperty, PropertyFact } from "@/types/property";
+import { getMockPropertyDataProvider } from "@/lib/property-data";
+import { getMockInvestmentProfile } from "@/lib/investment-profile/fixtures";
 
 function fact<T>(value: T | null): PropertyFact<T> {
   return {
@@ -223,6 +225,86 @@ describe("calculateInvestorFinancials — missing/invalid input honesty", () => 
 
     const results = calculateInvestorFinancials(property, profile);
     expect(results.loanAmount.status).toBe("unavailable");
+  });
+});
+
+describe("calculateInvestorFinancials — Milestone 4 Part 2 Batch 1A (section B) real mock-fixture coverage", () => {
+  async function financialsFor(propertyId: string) {
+    const property = await getMockPropertyDataProvider().getById(propertyId);
+    const profile = getMockInvestmentProfile(propertyId);
+    if (!property || !profile) throw new Error(`missing fixture/profile for ${propertyId}`);
+    return calculateInvestorFinancials(property, profile);
+  }
+
+  it("prop-maple-514: calculates a complete, weaker/negative cash-flow result", async () => {
+    const results = await financialsFor("prop-maple-514");
+    expect(results.monthlyCashFlow.status).toBe("calculated");
+    expect(results.capRate.status).toBe("calculated");
+    expect(results.cashOnCashReturn.status).toBe("calculated");
+    if (results.monthlyCashFlow.status === "calculated") {
+      expect(results.monthlyCashFlow.value).toBeLessThan(0);
+    }
+  });
+
+  it("prop-oak-812: calculates a complete, positive cash-flow result", async () => {
+    const results = await financialsFor("prop-oak-812");
+    expect(results.monthlyCashFlow.status).toBe("calculated");
+    expect(results.capRate.status).toBe("calculated");
+    expect(results.cashOnCashReturn.status).toBe("calculated");
+    if (results.monthlyCashFlow.status === "calculated") {
+      expect(results.monthlyCashFlow.value).toBeGreaterThan(0);
+    }
+  });
+
+  it("prop-poplar-77: calculates a complete, strongly positive cash-flow result", async () => {
+    const results = await financialsFor("prop-poplar-77");
+    expect(results.monthlyCashFlow.status).toBe("calculated");
+    expect(results.capRate.status).toBe("calculated");
+    expect(results.cashOnCashReturn.status).toBe("calculated");
+    if (results.monthlyCashFlow.status === "calculated") {
+      expect(results.monthlyCashFlow.value).toBeGreaterThan(0);
+    }
+  });
+
+  it("prop-spruce-455: calculates a complete, weaker/negative cash-flow result", async () => {
+    const results = await financialsFor("prop-spruce-455");
+    expect(results.monthlyCashFlow.status).toBe("calculated");
+    expect(results.capRate.status).toBe("calculated");
+    expect(results.cashOnCashReturn.status).toBe("calculated");
+    if (results.monthlyCashFlow.status === "calculated") {
+      expect(results.monthlyCashFlow.value).toBeLessThan(0);
+    }
+  });
+
+  it("the four complete properties show real variation, not identical tuned-to-look-good numbers", async () => {
+    const capRates: number[] = [];
+    for (const id of ["prop-maple-514", "prop-oak-812", "prop-poplar-77", "prop-spruce-455"]) {
+      const results = await financialsFor(id);
+      if (results.capRate.status === "calculated") capRates.push(results.capRate.value);
+    }
+    expect(capRates).toHaveLength(4);
+    expect(new Set(capRates.map((v) => v.toFixed(4))).size).toBe(4); // all four distinct
+    // Not every property is tuned to look attractive — includes both positive and negative cash flow.
+    const cashFlows: number[] = [];
+    for (const id of ["prop-maple-514", "prop-oak-812", "prop-poplar-77", "prop-spruce-455"]) {
+      const results = await financialsFor(id);
+      if (results.monthlyCashFlow.status === "calculated") cashFlows.push(results.monthlyCashFlow.value);
+    }
+    expect(cashFlows.some((v) => v > 0)).toBe(true);
+    expect(cashFlows.some((v) => v < 0)).toBe(true);
+  });
+
+  it("prop-cedar-340 (deliberately sparse) remains unavailable for all three metrics, unaffected by this batch", async () => {
+    const results = await financialsFor("prop-cedar-340");
+    expect(results.monthlyCashFlow.status).toBe("unavailable");
+    expect(results.capRate.status).toBe("unavailable");
+    expect(results.cashOnCashReturn.status).toBe("unavailable");
+  });
+
+  it("is deterministic and repeatable for the same real fixture", async () => {
+    const first = await financialsFor("prop-poplar-77");
+    const second = await financialsFor("prop-poplar-77");
+    expect(first).toEqual(second);
   });
 });
 

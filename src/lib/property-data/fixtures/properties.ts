@@ -1,4 +1,4 @@
-import type { Address, ListingStatus, PropertyType, SourceValue } from "@/types/property";
+import type { Address, ListingStatus, OccupancyStatus, PropertyType, SourceValue } from "@/types/property";
 
 /**
  * Deterministic development/test property data. Every address here is a
@@ -18,6 +18,16 @@ export interface RawPropertyFixture {
   yearBuilt: SourceValue<number>[];
   price: SourceValue<number>[];
   listingStatus: SourceValue<ListingStatus>[];
+  /**
+   * Milestone 4 Part 2 Batch 1A (section C): an honest, explicitly-labeled
+   * MOCK occupancy fact for a limited subset of properties — never a live,
+   * verified status. Empty for most fixtures (occupancy stays genuinely
+   * unavailable, exactly like any other unreported fact); populated for a
+   * few, deliberately including at least two "occupied" and at least one
+   * "vacant" so investor-search occupancy filtering has real data to prove
+   * itself against. Never used to imply Section 8 status of any kind.
+   */
+  occupancyStatus: SourceValue<OccupancyStatus>[];
 }
 
 const MAPLE_ADDRESS: Address = {
@@ -75,6 +85,8 @@ const MAPLE_STREET_FIXTURE: RawPropertyFixture = {
     { source: "zillow", value: "active", retrievedAt: "2026-06-02T09:00:00.000Z" },
     { source: "redfin", value: "active", retrievedAt: "2026-06-03T09:00:00.000Z" },
   ],
+  // Mock occupancy fact (Batch 1A section C) — tenant-occupied.
+  occupancyStatus: [{ source: "mock", value: "occupied", retrievedAt: "2026-06-01T09:00:00.000Z" }],
 };
 
 const OAK_ADDRESS: Address = {
@@ -100,6 +112,7 @@ const OAK_AVENUE_FIXTURE: RawPropertyFixture = {
     { source: "mock", value: 96000, retrievedAt: "2026-05-20T09:00:00.000Z", status: "estimated" },
   ],
   listingStatus: [{ source: "mock", value: "off_market", retrievedAt: "2026-05-20T09:00:00.000Z" }],
+  occupancyStatus: [], // occupancy unavailable — no source reports it
 };
 
 const BIRCH_ADDRESS: Address = {
@@ -123,6 +136,7 @@ const BIRCH_LANE_FIXTURE: RawPropertyFixture = {
   yearBuilt: [{ source: "mock", value: 2005, retrievedAt: "2026-07-01T09:00:00.000Z" }],
   price: [{ source: "mock", value: 154000, retrievedAt: "2026-07-01T09:00:00.000Z" }],
   listingStatus: [{ source: "mock", value: "active", retrievedAt: "2026-07-01T09:00:00.000Z" }],
+  occupancyStatus: [], // occupancy unavailable — no source reports it
 };
 
 const ELM_IL_ADDRESS: Address = {
@@ -146,6 +160,7 @@ const ELM_COURT_IL_FIXTURE: RawPropertyFixture = {
   yearBuilt: [{ source: "mock", value: 1962, retrievedAt: "2026-06-15T09:00:00.000Z" }],
   price: [{ source: "mock", value: 175000, retrievedAt: "2026-06-15T09:00:00.000Z" }],
   listingStatus: [{ source: "mock", value: "active", retrievedAt: "2026-06-15T09:00:00.000Z" }],
+  occupancyStatus: [], // occupancy unavailable — no source reports it
 };
 
 const ELM_MO_ADDRESS: Address = {
@@ -168,6 +183,7 @@ const ELM_COURT_MO_FIXTURE: RawPropertyFixture = {
   yearBuilt: [{ source: "mock", value: 1998, retrievedAt: "2026-06-10T09:00:00.000Z" }],
   price: [{ source: "mock", value: 149500, retrievedAt: "2026-06-10T09:00:00.000Z" }],
   listingStatus: [{ source: "mock", value: "active", retrievedAt: "2026-06-10T09:00:00.000Z" }],
+  occupancyStatus: [], // occupancy unavailable — no source reports it
 };
 
 const POPLAR_ADDRESS: Address = {
@@ -191,6 +207,7 @@ const POPLAR_ROW_FIXTURE: RawPropertyFixture = {
   yearBuilt: [{ source: "mock", value: 1925, retrievedAt: "2026-07-05T09:00:00.000Z" }],
   price: [{ source: "mock", value: 210000, retrievedAt: "2026-07-05T09:00:00.000Z" }],
   listingStatus: [{ source: "mock", value: "active", retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  occupancyStatus: [], // occupancy unavailable — no source reports it
 };
 
 const CEDAR_ADDRESS: Address = {
@@ -222,6 +239,8 @@ const CEDAR_ROW_FIXTURE: RawPropertyFixture = {
     { source: "mock", value: 118000, retrievedAt: "2026-05-10T09:00:00.000Z", status: "estimated" },
   ],
   listingStatus: [{ source: "mock", value: "off_market", retrievedAt: "2026-05-10T09:00:00.000Z" }],
+  // Deliberately left unavailable — this fixture stays the "sparse property" for missing-data testing.
+  occupancyStatus: [],
 };
 
 const WILLOW_ADDRESS: Address = {
@@ -245,6 +264,8 @@ const WILLOW_BEND_FIXTURE: RawPropertyFixture = {
   yearBuilt: [{ source: "mock", value: 1985, retrievedAt: "2026-07-10T09:00:00.000Z" }],
   price: [{ source: "mock", value: 215000, retrievedAt: "2026-07-10T09:00:00.000Z" }],
   listingStatus: [{ source: "mock", value: "active", retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  // Mock occupancy fact (Batch 1A section C) — tenant-occupied.
+  occupancyStatus: [{ source: "mock", value: "occupied", retrievedAt: "2026-07-10T09:00:00.000Z" }],
 };
 
 const MAGNOLIA_ADDRESS: Address = {
@@ -272,6 +293,8 @@ const MAGNOLIA_COURT_FIXTURE: RawPropertyFixture = {
     { source: "mock", value: 89000, retrievedAt: "2026-06-20T09:00:00.000Z", status: "estimated" },
   ],
   listingStatus: [{ source: "mock", value: "off_market", retrievedAt: "2026-06-20T09:00:00.000Z" }],
+  // Mock occupancy fact (Batch 1A section C) — vacant (off-market, owner relocated).
+  occupancyStatus: [{ source: "mock", value: "vacant", retrievedAt: "2026-06-20T09:00:00.000Z" }],
 };
 
 const SPRUCE_ADDRESS: Address = {
@@ -316,6 +339,7 @@ const SPRUCE_STREET_FIXTURE: RawPropertyFixture = {
     { source: "realtor", value: "active", retrievedAt: "2026-07-12T09:00:00.000Z" },
     { source: "zillow", value: "active", retrievedAt: "2026-07-13T09:00:00.000Z" },
   ],
+  occupancyStatus: [], // occupancy unavailable — no source reports it
 };
 
 export const PROPERTY_FIXTURES: RawPropertyFixture[] = [

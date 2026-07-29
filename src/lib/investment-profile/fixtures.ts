@@ -14,6 +14,19 @@ import type { InvestorAnalysisValue, PropertyInvestmentProfile } from "@/types/i
  * that they can only ever be assumptions — it only reflects that no source
  * currently reports them, which is why they live here as "mock_estimate" /
  * "estimated" / "not_available" investor-analysis values today.
+ *
+ * Milestone 4 Part 2 Batch 1A (section B): four properties below
+ * (`prop-maple-514`, `prop-oak-812`, `prop-poplar-77`, `prop-spruce-455`)
+ * are deliberately made "complete" — every expense field the FinancialEngine
+ * requires (`hoa`, `utilities`, taxes, insurance, maintenance) carries a
+ * real, non-null value — so `calculateInvestorFinancials` can produce a
+ * genuine "calculated" monthlyCashFlow/capRate/cashOnCashReturn for them.
+ * Where a property genuinely has no HOA or no owner-paid utility cost, that
+ * is recorded as an explicit `default_assumption` value of `0` with a
+ * documenting note (see `zeroAssumption` below) — never a silent conversion
+ * of a missing value into zero. `prop-cedar-340` and the remaining
+ * properties are left exactly as they were: intentionally sparse, so the
+ * "insufficient_data" path stays exercised too.
  */
 
 function notAvailable<T>(): InvestorAnalysisValue<T> {
@@ -36,6 +49,11 @@ function defaultAssumption<T>(value: T, note?: string): InvestorAnalysisValue<T>
   return { value, status: "default_assumption", note };
 }
 
+/** A `0` that is a documented, explicit mock assumption (e.g. "no HOA," "tenant pays utilities") — never a stand-in for a value that's actually unknown. Distinct from `notAvailable()`, which stays genuinely null. */
+function zeroAssumption(note: string): InvestorAnalysisValue<number> {
+  return defaultAssumption(0, note);
+}
+
 /** Standard financing defaults reused across most profiles — a generic investor assumption, not derived from any one property's facts. */
 function standardFinancingAssumptions(): PropertyInvestmentProfile["financingAssumptions"] {
   return {
@@ -51,10 +69,10 @@ const MAPLE_514_PROFILE: PropertyInvestmentProfile = {
   vacancyRatePercent: defaultAssumption(5),
   propertyTaxesMonthly: mockEstimate(180),
   insuranceMonthly: mockEstimate(95),
-  hoaMonthly: notAvailable(),
+  hoaMonthly: zeroAssumption("No HOA assumed — single-family home"),
   maintenanceReserveMonthly: defaultAssumption(150),
   managementFeePercent: defaultAssumption(8),
-  utilitiesMonthly: notAvailable(),
+  utilitiesMonthly: zeroAssumption("Tenant-paid utilities assumed; no owner-paid utility cost modeled"),
   financingAssumptions: standardFinancingAssumptions(),
 };
 
@@ -62,9 +80,9 @@ const OAK_812_PROFILE: PropertyInvestmentProfile = {
   propertyId: "prop-oak-812",
   expectedMonthlyRent: mockEstimate(1200, "Blended estimate across both duplex units"),
   vacancyRatePercent: defaultAssumption(5),
-  propertyTaxesMonthly: notAvailable(),
+  propertyTaxesMonthly: mockEstimate(95, "Off-market estimate based on comparable duplex assessments"),
   insuranceMonthly: mockEstimate(85),
-  hoaMonthly: notAvailable(),
+  hoaMonthly: zeroAssumption("No HOA assumed — duplex, no association"),
   maintenanceReserveMonthly: defaultAssumption(120),
   managementFeePercent: defaultAssumption(8),
   utilitiesMonthly: mockEstimate(60, "Owner-paid common-area utilities, duplex"),
@@ -116,7 +134,7 @@ const POPLAR_77_PROFILE: PropertyInvestmentProfile = {
   vacancyRatePercent: defaultAssumption(6, "Slightly higher default for multi-unit turnover"),
   propertyTaxesMonthly: mockEstimate(260),
   insuranceMonthly: mockEstimate(160),
-  hoaMonthly: notAvailable(),
+  hoaMonthly: zeroAssumption("No HOA assumed — fourplex, no shared association"),
   maintenanceReserveMonthly: defaultAssumption(300),
   managementFeePercent: defaultAssumption(8),
   utilitiesMonthly: mockEstimate(140, "Owner-paid common-area utilities, fourplex"),
@@ -176,10 +194,10 @@ const SPRUCE_455_PROFILE: PropertyInvestmentProfile = {
   vacancyRatePercent: defaultAssumption(5),
   propertyTaxesMonthly: mockEstimate(165),
   insuranceMonthly: mockEstimate(80),
-  hoaMonthly: notAvailable(),
+  hoaMonthly: zeroAssumption("No HOA assumed — single-family home"),
   maintenanceReserveMonthly: defaultAssumption(130),
   managementFeePercent: defaultAssumption(8),
-  utilitiesMonthly: notAvailable(),
+  utilitiesMonthly: zeroAssumption("Tenant-paid utilities assumed; no owner-paid utility cost modeled"),
   financingAssumptions: standardFinancingAssumptions(),
 };
 
