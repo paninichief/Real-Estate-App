@@ -83,6 +83,12 @@ export interface PropertyFact<T> {
   sourceValues: SourceValue<T>[];
 }
 
+/** Closed vocabulary for the optional `condition` fact — never free text, so the scoring engine can consume it deterministically. */
+export type PropertyCondition = "excellent" | "good" | "fair" | "poor";
+
+/** Closed vocabulary for the optional `occupancyStatus` fact. */
+export type OccupancyStatus = "occupied" | "vacant" | "partially_occupied";
+
 export interface NormalizedProperty {
   id: string;
   address: PropertyFact<Address>;
@@ -94,6 +100,15 @@ export interface NormalizedProperty {
   yearBuilt: PropertyFact<number>;
   price: PropertyFact<number>;
   listingStatus: PropertyFact<ListingStatus>;
+  /**
+   * Optional source-supported facts (Milestone 4). Unlike the required facts
+   * above, no adapter is obligated to report these — MockFixtureAdapter
+   * defaults both to a "not_available" PropertyFact unless a fixture
+   * deliberately supplies one, exactly like any other fact with no source
+   * data (spec section 6, "Missing information").
+   */
+  condition?: PropertyFact<PropertyCondition>;
+  occupancyStatus?: PropertyFact<OccupancyStatus>;
   /** Most recent retrievedAt across every fact (spec section 10.3). */
   lastUpdatedAt: string;
 }

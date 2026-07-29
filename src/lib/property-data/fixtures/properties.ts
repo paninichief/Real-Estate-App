@@ -170,10 +170,163 @@ const ELM_COURT_MO_FIXTURE: RawPropertyFixture = {
   listingStatus: [{ source: "mock", value: "active", retrievedAt: "2026-06-10T09:00:00.000Z" }],
 };
 
+const POPLAR_ADDRESS: Address = {
+  line1: "77 Poplar Row",
+  city: "Detroit",
+  state: "MI",
+  zip: "48213",
+  formatted: "77 Poplar Row, Detroit, MI 48213",
+};
+
+/** Multi-unit (Milestone 4): fourplex, active, Detroit. */
+const POPLAR_ROW_FIXTURE: RawPropertyFixture = {
+  id: "prop-poplar-77",
+  searchAliases: ["77 poplar row, detroit, mi 48213", "77 poplar row detroit"],
+  address: [{ source: "mock", value: POPLAR_ADDRESS, retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  propertyType: [{ source: "mock", value: "fourplex", retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  bedrooms: [{ source: "mock", value: 8, retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  bathrooms: [{ source: "mock", value: 4, retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  squareFootage: [{ source: "mock", value: 3600, retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  lotSizeSqft: [{ source: "mock", value: 5200, retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  yearBuilt: [{ source: "mock", value: 1925, retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  price: [{ source: "mock", value: 210000, retrievedAt: "2026-07-05T09:00:00.000Z" }],
+  listingStatus: [{ source: "mock", value: "active", retrievedAt: "2026-07-05T09:00:00.000Z" }],
+};
+
+const CEDAR_ADDRESS: Address = {
+  line1: "340 Cedar Row",
+  city: "Detroit",
+  state: "MI",
+  zip: "48211",
+  formatted: "340 Cedar Row, Detroit, MI 48211",
+};
+
+/**
+ * Deliberately sparse fixture (Milestone 4): off-market triplex with no
+ * reported bedrooms, bathrooms, or square footage from any source. Exists so
+ * fixture/engine tests can prove the honest "insufficient data" path — a
+ * rent or valuation estimate must never be invented when even the property's
+ * own unit size/count is unknown.
+ */
+const CEDAR_ROW_FIXTURE: RawPropertyFixture = {
+  id: "prop-cedar-340",
+  searchAliases: ["340 cedar row, detroit, mi 48211", "340 cedar row detroit"],
+  address: [{ source: "mock", value: CEDAR_ADDRESS, retrievedAt: "2026-05-10T09:00:00.000Z" }],
+  propertyType: [{ source: "mock", value: "triplex", retrievedAt: "2026-05-10T09:00:00.000Z" }],
+  bedrooms: [],
+  bathrooms: [],
+  squareFootage: [],
+  lotSizeSqft: [],
+  yearBuilt: [],
+  price: [
+    { source: "mock", value: 118000, retrievedAt: "2026-05-10T09:00:00.000Z", status: "estimated" },
+  ],
+  listingStatus: [{ source: "mock", value: "off_market", retrievedAt: "2026-05-10T09:00:00.000Z" }],
+};
+
+const WILLOW_ADDRESS: Address = {
+  line1: "1206 Willow Bend",
+  city: "Grand Rapids",
+  state: "MI",
+  zip: "49503",
+  formatted: "1206 Willow Bend, Grand Rapids, MI 49503",
+};
+
+/** Nationwide (non-Detroit) coverage, active, single-family, full facts. */
+const WILLOW_BEND_FIXTURE: RawPropertyFixture = {
+  id: "prop-willow-1206",
+  searchAliases: ["1206 willow bend, grand rapids, mi 49503", "1206 willow bend grand rapids"],
+  address: [{ source: "mock", value: WILLOW_ADDRESS, retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  propertyType: [{ source: "mock", value: "single_family", retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  bedrooms: [{ source: "mock", value: 3, retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  bathrooms: [{ source: "mock", value: 2, retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  squareFootage: [{ source: "mock", value: 1680, retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  lotSizeSqft: [{ source: "mock", value: 7200, retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  yearBuilt: [{ source: "mock", value: 1985, retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  price: [{ source: "mock", value: 215000, retrievedAt: "2026-07-10T09:00:00.000Z" }],
+  listingStatus: [{ source: "mock", value: "active", retrievedAt: "2026-07-10T09:00:00.000Z" }],
+};
+
+const MAGNOLIA_ADDRESS: Address = {
+  line1: "9 Magnolia Court",
+  city: "Chicago",
+  state: "IL",
+  zip: "60620",
+  formatted: "9 Magnolia Court, Chicago, IL 60620",
+};
+
+/** Off-market condo with mostly-estimated (not reported) facts. */
+const MAGNOLIA_COURT_FIXTURE: RawPropertyFixture = {
+  id: "prop-magnolia-9",
+  searchAliases: ["9 magnolia court, chicago, il 60620", "9 magnolia court chicago"],
+  address: [{ source: "mock", value: MAGNOLIA_ADDRESS, retrievedAt: "2026-06-20T09:00:00.000Z" }],
+  propertyType: [{ source: "mock", value: "condo", retrievedAt: "2026-06-20T09:00:00.000Z" }],
+  bedrooms: [{ source: "mock", value: 1, retrievedAt: "2026-06-20T09:00:00.000Z" }],
+  bathrooms: [{ source: "mock", value: 1, retrievedAt: "2026-06-20T09:00:00.000Z" }],
+  squareFootage: [{ source: "mock", value: 720, retrievedAt: "2026-06-20T09:00:00.000Z" }],
+  lotSizeSqft: [],
+  yearBuilt: [
+    { source: "mock", value: 1978, retrievedAt: "2026-06-20T09:00:00.000Z", status: "estimated" },
+  ],
+  price: [
+    { source: "mock", value: 89000, retrievedAt: "2026-06-20T09:00:00.000Z", status: "estimated" },
+  ],
+  listingStatus: [{ source: "mock", value: "off_market", retrievedAt: "2026-06-20T09:00:00.000Z" }],
+};
+
+const SPRUCE_ADDRESS: Address = {
+  line1: "455 Spruce Street",
+  city: "Detroit",
+  state: "MI",
+  zip: "48228",
+  formatted: "455 Spruce Street, Detroit, MI 48228",
+};
+
+/** Active, Detroit, two-source agreement (majority rule) on every fact. */
+const SPRUCE_STREET_FIXTURE: RawPropertyFixture = {
+  id: "prop-spruce-455",
+  searchAliases: ["455 spruce street, detroit, mi 48228", "455 spruce st detroit"],
+  address: [
+    { source: "realtor", value: SPRUCE_ADDRESS, retrievedAt: "2026-07-12T09:00:00.000Z" },
+    { source: "zillow", value: SPRUCE_ADDRESS, retrievedAt: "2026-07-13T09:00:00.000Z" },
+  ],
+  propertyType: [
+    { source: "realtor", value: "single_family", retrievedAt: "2026-07-12T09:00:00.000Z" },
+    { source: "zillow", value: "single_family", retrievedAt: "2026-07-13T09:00:00.000Z" },
+  ],
+  bedrooms: [
+    { source: "realtor", value: 3, retrievedAt: "2026-07-12T09:00:00.000Z" },
+    { source: "zillow", value: 3, retrievedAt: "2026-07-13T09:00:00.000Z" },
+  ],
+  bathrooms: [
+    { source: "realtor", value: 1, retrievedAt: "2026-07-12T09:00:00.000Z" },
+    { source: "zillow", value: 1, retrievedAt: "2026-07-13T09:00:00.000Z" },
+  ],
+  squareFootage: [
+    { source: "realtor", value: 1120, retrievedAt: "2026-07-12T09:00:00.000Z" },
+    { source: "zillow", value: 1120, retrievedAt: "2026-07-13T09:00:00.000Z" },
+  ],
+  lotSizeSqft: [{ source: "mock", value: 4500, retrievedAt: "2026-07-12T09:00:00.000Z" }],
+  yearBuilt: [{ source: "mock", value: 1951, retrievedAt: "2026-07-12T09:00:00.000Z" }],
+  price: [
+    { source: "realtor", value: 142000, retrievedAt: "2026-07-12T09:00:00.000Z" },
+    { source: "zillow", value: 142000, retrievedAt: "2026-07-13T09:00:00.000Z" },
+  ],
+  listingStatus: [
+    { source: "realtor", value: "active", retrievedAt: "2026-07-12T09:00:00.000Z" },
+    { source: "zillow", value: "active", retrievedAt: "2026-07-13T09:00:00.000Z" },
+  ],
+};
+
 export const PROPERTY_FIXTURES: RawPropertyFixture[] = [
   MAPLE_STREET_FIXTURE,
   OAK_AVENUE_FIXTURE,
   BIRCH_LANE_FIXTURE,
   ELM_COURT_IL_FIXTURE,
   ELM_COURT_MO_FIXTURE,
+  POPLAR_ROW_FIXTURE,
+  CEDAR_ROW_FIXTURE,
+  WILLOW_BEND_FIXTURE,
+  MAGNOLIA_COURT_FIXTURE,
+  SPRUCE_STREET_FIXTURE,
 ];
