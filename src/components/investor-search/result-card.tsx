@@ -29,10 +29,13 @@ export function ResultCard({
   result,
   viewMode,
   photos,
+  onOpenQuickView,
 }: {
   result: InvestorSearchResult;
   viewMode: InvestorSearchViewMode;
   photos: PropertyPhoto[];
+  /** Milestone 4 Part 2 Batch 3: opens the Quick View panel for this property. The button below never sits inside the address `<Link>`, so opening Quick View never also triggers card navigation. */
+  onOpenQuickView: (propertyId: string) => void;
 }) {
   const { property, profile, financials, scoreReport, matchScore, matchScoreStatus, matchScoreConfidence, matchReasons, notices, rubricVersion } =
     result;
@@ -75,7 +78,17 @@ export function ResultCard({
                 {address ? `${address.city}, ${address.state} ${address.zip}` : NOT_AVAILABLE}
               </p>
             </div>
-            <SaveHeartButton propertyAddress={address?.formatted ?? property.id} />
+            <div className="flex flex-none flex-col items-end gap-2">
+              <button
+                type="button"
+                id={`qv-trigger-${property.id}`}
+                onClick={() => onOpenQuickView(property.id)}
+                className="rounded-md border border-border-subtle px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-gold-500 dark:text-white"
+              >
+                Quick view
+              </button>
+              <SaveHeartButton propertyAddress={address?.formatted ?? property.id} />
+            </div>
           </div>
 
           <p className="text-xl font-semibold tabular-nums text-navy-900 dark:text-white">

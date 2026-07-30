@@ -1,7 +1,8 @@
 import type { InvestorInputStatus } from "@/types/investment-profile";
 import type { InvestorSearchSort, MatchScoreStatus } from "@/types/investor-search";
 import type { OccupancyStatus, PropertyType } from "@/types/property";
-import type { ScoreStatus } from "@/types/scoring";
+import type { ComparableSalesConfidenceStatus } from "@/types/comparable-sale";
+import type { ScoreStatus, ScoringCategory } from "@/types/scoring";
 
 /**
  * UI-only display labels for the investor-search page (Milestone 4 Part 2
@@ -58,4 +59,37 @@ export const SORT_LABELS: Record<InvestorSearchSort, string> = {
   price: "Price",
   overall_score: "Overall investor score",
   days_on_market: "Days on market",
+};
+
+/**
+ * Batch 3 (Quick View, section A "key category scores"). `section_8_suitability`
+ * is deliberately excluded from this map — it always resolves to
+ * "not_applicable" in Milestone 4 (see scoring/engine.ts), and Quick View
+ * must never display anything that could look like a Section 8
+ * verification claim, so that category is never rendered at all rather than
+ * shown as a labeled "not applicable" score.
+ */
+export const SCORING_CATEGORY_LABELS: Partial<Record<ScoringCategory, string>> = {
+  cash_flow: "Cash flow",
+  risk: "Risk",
+  appreciation: "Appreciation",
+  flip_potential: "Flip potential",
+  beginner_suitability: "Beginner suitability",
+  balanced_deal_quality: "Balanced deal quality",
+};
+
+/** The 6 categories Quick View renders, in a fixed, documented order — never includes `section_8_suitability`. */
+export const QUICK_VIEW_SCORING_CATEGORIES: ScoringCategory[] = [
+  "cash_flow",
+  "risk",
+  "appreciation",
+  "flip_potential",
+  "beginner_suitability",
+  "balanced_deal_quality",
+];
+
+export const COMPS_STATUS_LABELS: Record<ComparableSalesConfidenceStatus, string> = {
+  confident: "Confident",
+  low_confidence: "Low confidence",
+  insufficient_data: "Insufficient data",
 };

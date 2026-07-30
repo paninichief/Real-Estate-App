@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { DEFAULT_SEARCH_URL_STATE } from "@/components/investor-search/search-url-state";
 import type { InvestorSearchResponse } from "@/types/investor-search";
+
+// See investor-search-client.test.tsx for why this is mocked (no real App
+// Router context in these unit tests).
+vi.mock("next/navigation", () => ({ usePathname: () => "/investor-search" }));
 
 /**
  * Isolated in its own file because it mocks the search Server Action to
@@ -38,7 +43,9 @@ beforeEach(() => {
 describe("InvestorSearchClient — loading state", () => {
   it("shows a loading indicator while a search is in flight, then clears it once results arrive", async () => {
     const { InvestorSearchClient } = await import("@/components/investor-search/investor-search-client");
-    render(<InvestorSearchClient initialResponse={emptyResponse} photosById={{}} />);
+    render(
+      <InvestorSearchClient initialResponse={emptyResponse} photosById={{}} initialUrlState={DEFAULT_SEARCH_URL_STATE} />,
+    );
 
     fireEvent.change(screen.getByLabelText("Describe what you're looking for"), { target: { value: "Detroit" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
@@ -54,7 +61,9 @@ describe("InvestorSearchClient — loading state", () => {
 describe("InvestorSearchClient — error state", () => {
   it("shows an error message rather than crashing when the search fails, and never falls back to a fabricated result", async () => {
     const { InvestorSearchClient } = await import("@/components/investor-search/investor-search-client");
-    render(<InvestorSearchClient initialResponse={emptyResponse} photosById={{}} />);
+    render(
+      <InvestorSearchClient initialResponse={emptyResponse} photosById={{}} initialUrlState={DEFAULT_SEARCH_URL_STATE} />,
+    );
 
     fireEvent.change(screen.getByLabelText("Describe what you're looking for"), { target: { value: "Detroit" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
