@@ -22,6 +22,7 @@ import { ViewModeToggle } from "./view-mode-toggle";
 import { SearchNotices } from "./search-notices";
 import { ResultCard } from "./result-card";
 import { QuickViewPanel } from "./quick-view-panel";
+import { InvestorSearchMapLoader } from "./investor-search-map-loader";
 import {
   type SearchUrlState,
   buildSearchUrlParams,
@@ -266,6 +267,19 @@ export function InvestorSearchClient({
     if (triggerId) document.getElementById(triggerId)?.focus();
   }
 
+  // Split view (Batch 4B section E): keeps the selected card visible when
+  // selection changes via a marker click (or any other route into Quick
+  // View) — "keep the selected card visible where practical". Only ever
+  // scrolls, never touches search/URL state, so this can't cause a
+  // duplicate search or any of the effects above to re-fire.
+  useEffect(() => {
+    if (!quickViewRequestId) return;
+    // jsdom doesn't implement `scrollIntoView` at all (a known limitation,
+    // not a bug here) — the extra optional-chained call keeps tests from
+    // crashing on it while still calling the real method in a browser.
+    document.getElementById(`qv-trigger-${quickViewRequestId}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [quickViewRequestId]);
+
   const resultCount = response.results.length;
   const quickViewResult = quickViewId ? response.results.find((r) => r.property.id === quickViewId) : undefined;
 
@@ -314,14 +328,8 @@ export function InvestorSearchClient({
             </div>
           )}
 
-          {resultCount > 0 && (
-            <ul
-              className={
-                viewMode === "grid"
-                  ? "grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3"
-                  : "flex flex-col gap-4"
-              }
-            >
+          {resultCount > 0 && (viewMode === "grid" || viewMode === "list") && (
+            <ul className={viewMode === "grid" ? "grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3" : "flex flex-col gap-4"}>
               {response.results.map((result) => (
                 <ResultCard
                   key={result.property.id}
@@ -332,6 +340,38 @@ export function InvestorSearchClient({
                 />
               ))}
             </ul>
+          )}
+
+          {resultCount > 0 && viewMode === "map" && (
+            <InvestorSearchMapLoader results={response.results} selectedPropertyId={quickViewId} onSelectProperty={handleOpenQuickView} />
+          )}
+
+          {/*
+            Split view (Batch 4B section D/E): results and map together on
+            desktop (side-by-side), stacked on small screens. Cards are
+            forced to the compact "list" card layout regardless of the page
+            view mode, since a full grid card would be too wide for a half
+            column. Marker selection and Quick View share the same
+            `quickViewId` state (passed to the map as `selectedPropertyId`),
+            so there is exactly one selection concept, not a separate one
+            for the map.
+          */}
+          {resultCount > 0 && viewMode === "split" && (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <ul className="flex max-h-[600px] flex-col gap-4 overflow-y-auto lg:pr-1" aria-label="Search results list">
+                {response.results.map((result) => (
+                  <ResultCard
+                    key={result.property.id}
+                    result={result}
+                    viewMode="list"
+                    photos={photosById[result.property.id] ?? []}
+                    onOpenQuickView={handleOpenQuickView}
+                    isSelected={result.property.id === quickViewId}
+                  />
+                ))}
+              </ul>
+              <InvestorSearchMapLoader results={response.results} selectedPropertyId={quickViewId} onSelectProperty={handleOpenQuickView} />
+            </div>
           )}
         </div>
       </div>

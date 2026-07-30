@@ -7,6 +7,7 @@ import { PROPERTY_TYPE_LABELS } from "@/lib/property-data/labels";
 import { FinancialMetricValue, AssumptionValue, ScoreValue, MatchScoreValue } from "./metric-display";
 import { SaveHeartButton } from "./save-heart-button";
 import { OCCUPANCY_STATUS_LABELS } from "./labels";
+import { hasMapCoordinates } from "./map-coordinates";
 
 const NOT_AVAILABLE = "Not available";
 
@@ -30,12 +31,15 @@ export function ResultCard({
   viewMode,
   photos,
   onOpenQuickView,
+  isSelected = false,
 }: {
   result: InvestorSearchResult;
   viewMode: InvestorSearchViewMode;
   photos: PropertyPhoto[];
   /** Milestone 4 Part 2 Batch 3: opens the Quick View panel for this property. The button below never sits inside the address `<Link>`, so opening Quick View never also triggers card navigation. */
   onOpenQuickView: (propertyId: string) => void;
+  /** Milestone 4 Part 2 Batch 4B: true when this property's marker is the selected one in Split view — "keep the selected card visible where practical" also gets a light visual highlight here, connecting the card to its marker. Unused (defaults false) outside Split view. */
+  isSelected?: boolean;
 }) {
   const { property, profile, financials, scoreReport, matchScore, matchScoreStatus, matchScoreConfidence, matchReasons, notices, rubricVersion } =
     result;
@@ -48,7 +52,9 @@ export function ResultCard({
     <li>
       <article
         aria-labelledby={headingId}
-        className={`flex overflow-hidden rounded-lg border border-border-subtle bg-surface ${isList ? "flex-col sm:flex-row" : "flex-col"}`}
+        className={`flex overflow-hidden rounded-lg border bg-surface ${isList ? "flex-col sm:flex-row" : "flex-col"} ${
+          isSelected ? "border-gold-500 ring-2 ring-gold-500" : "border-border-subtle"
+        }`}
       >
         {/*
           Batch 2A section A: a compact, fixed-cap thumbnail so the card's
@@ -77,6 +83,9 @@ export function ResultCard({
               <p className="text-sm text-ink-600 dark:text-ink-400">
                 {address ? `${address.city}, ${address.state} ${address.zip}` : NOT_AVAILABLE}
               </p>
+              {!hasMapCoordinates(result) && (
+                <p className="mt-0.5 text-xs text-ink-400">Map location not available for this property.</p>
+              )}
             </div>
             <div className="flex flex-none flex-col items-end gap-2">
               <button

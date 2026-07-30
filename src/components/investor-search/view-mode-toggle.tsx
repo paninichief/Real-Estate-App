@@ -2,11 +2,16 @@
 
 import type { InvestorSearchViewMode } from "@/types/investor-search";
 
+const VIEW_MODES: { mode: InvestorSearchViewMode; label: string }[] = [
+  { mode: "grid", label: "Grid" },
+  { mode: "list", label: "List" },
+  { mode: "map", label: "Map" },
+  { mode: "split", label: "Split" },
+];
+
 /**
- * Grid/list switcher only (Milestone 4 Part 2 Batch 2, section F). Map and
- * split modes are defined on `InvestorSearchViewMode` for a later batch but
- * are not offered here. Switching never reruns the search — it's pure
- * display state.
+ * Grid/List/Map/Split switcher (Milestone 4 Part 2 Batch 4B — Map and Split
+ * added). Switching never reruns the search — it's pure display state.
  */
 export function ViewModeToggle({
   value,
@@ -17,26 +22,21 @@ export function ViewModeToggle({
 }) {
   return (
     <div role="group" aria-label="Result view" className="inline-flex rounded-md border border-border-subtle">
-      <button
-        type="button"
-        aria-pressed={value === "grid"}
-        onClick={() => onChange("grid")}
-        className={`rounded-l-md px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-gold-500 ${
-          value === "grid" ? "bg-navy-900 text-white dark:bg-gold-500 dark:text-navy-950" : "text-navy-900 hover:bg-surface-muted dark:text-white"
-        }`}
-      >
-        Grid
-      </button>
-      <button
-        type="button"
-        aria-pressed={value === "list"}
-        onClick={() => onChange("list")}
-        className={`rounded-r-md border-l border-border-subtle px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-gold-500 ${
-          value === "list" ? "bg-navy-900 text-white dark:bg-gold-500 dark:text-navy-950" : "text-navy-900 hover:bg-surface-muted dark:text-white"
-        }`}
-      >
-        List
-      </button>
+      {VIEW_MODES.map(({ mode, label }, index) => (
+        <button
+          key={mode}
+          type="button"
+          aria-pressed={value === mode}
+          onClick={() => onChange(mode)}
+          className={`px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-gold-500 ${
+            index === 0 ? "rounded-l-md" : "border-l border-border-subtle"
+          } ${index === VIEW_MODES.length - 1 ? "rounded-r-md" : ""} ${
+            value === mode ? "bg-navy-900 text-white dark:bg-gold-500 dark:text-navy-950" : "text-navy-900 hover:bg-surface-muted dark:text-white"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

@@ -36,6 +36,11 @@ const MAPLE_ADDRESS: Address = {
   state: "MI",
   zip: "48214",
   formatted: "514 Maple Street, Detroit, MI 48214",
+  // Approximate ZIP-area mock coordinates (Milestone 4 Part 2 Batch 4B) —
+  // not derived from this fabricated street address. See the file-level
+  // note near PROPERTY_FIXTURES for the full disclosure.
+  latitude: 42.36,
+  longitude: -82.988,
 };
 
 /**
@@ -95,6 +100,9 @@ const OAK_ADDRESS: Address = {
   state: "MI",
   zip: "48207",
   formatted: "812 Oak Avenue, Detroit, MI 48207",
+  // Approximate ZIP-area mock coordinates — see PROPERTY_FIXTURES note below.
+  latitude: 42.372,
+  longitude: -83.046,
 };
 
 /** Off-market, single-source, with intentionally missing fields. */
@@ -121,6 +129,9 @@ const BIRCH_ADDRESS: Address = {
   state: "MI",
   zip: "48104",
   formatted: "215 Birch Lane, Ann Arbor, MI 48104",
+  // Approximate city-level mock coordinates — see PROPERTY_FIXTURES note below.
+  latitude: 42.2808,
+  longitude: -83.743,
 };
 
 /** Nationwide (non-Detroit) coverage, active, and zero photos. */
@@ -145,6 +156,9 @@ const ELM_IL_ADDRESS: Address = {
   state: "IL",
   zip: "62704",
   formatted: "22 Elm Court, Springfield, IL 62704",
+  // Approximate ZIP-area mock coordinates — see PROPERTY_FIXTURES note below.
+  latitude: 39.79,
+  longitude: -89.69,
 };
 
 /** Same street name/number as ELM_COURT_MO — exercises multiple-matches. */
@@ -169,6 +183,9 @@ const ELM_MO_ADDRESS: Address = {
   state: "MO",
   zip: "65801",
   formatted: "22 Elm Court, Springfield, MO 65801",
+  // Approximate city-level mock coordinates — see PROPERTY_FIXTURES note below.
+  latitude: 37.209,
+  longitude: -93.292,
 };
 
 const ELM_COURT_MO_FIXTURE: RawPropertyFixture = {
@@ -192,6 +209,9 @@ const POPLAR_ADDRESS: Address = {
   state: "MI",
   zip: "48213",
   formatted: "77 Poplar Row, Detroit, MI 48213",
+  // Approximate ZIP-area mock coordinates — see PROPERTY_FIXTURES note below.
+  latitude: 42.408,
+  longitude: -82.966,
 };
 
 /** Multi-unit (Milestone 4): fourplex, active, Detroit. */
@@ -216,6 +236,9 @@ const CEDAR_ADDRESS: Address = {
   state: "MI",
   zip: "48211",
   formatted: "340 Cedar Row, Detroit, MI 48211",
+  // Deliberately left without latitude/longitude (Milestone 4 Part 2 Batch
+  // 4B) — this is the fixture missing-coordinate map/UI handling is proven
+  // against, extending its existing role as the sparse-data fixture.
 };
 
 /**
@@ -249,6 +272,9 @@ const WILLOW_ADDRESS: Address = {
   state: "MI",
   zip: "49503",
   formatted: "1206 Willow Bend, Grand Rapids, MI 49503",
+  // Approximate ZIP-area mock coordinates — see PROPERTY_FIXTURES note below.
+  latitude: 42.9634,
+  longitude: -85.656,
 };
 
 /** Nationwide (non-Detroit) coverage, active, single-family, full facts. */
@@ -274,6 +300,9 @@ const MAGNOLIA_ADDRESS: Address = {
   state: "IL",
   zip: "60620",
   formatted: "9 Magnolia Court, Chicago, IL 60620",
+  // Approximate ZIP-area mock coordinates — see PROPERTY_FIXTURES note below.
+  latitude: 41.74,
+  longitude: -87.658,
 };
 
 /** Off-market condo with mostly-estimated (not reported) facts. */
@@ -303,6 +332,9 @@ const SPRUCE_ADDRESS: Address = {
   state: "MI",
   zip: "48228",
   formatted: "455 Spruce Street, Detroit, MI 48228",
+  // Approximate ZIP-area mock coordinates — see PROPERTY_FIXTURES note below.
+  latitude: 42.362,
+  longitude: -83.208,
 };
 
 /** Active, Detroit, two-source agreement (majority rule) on every fact. */
@@ -342,6 +374,16 @@ const SPRUCE_STREET_FIXTURE: RawPropertyFixture = {
   occupancyStatus: [], // occupancy unavailable — no source reports it
 };
 
+/**
+ * Coordinate disclosure (Milestone 4 Part 2 Batch 4B): 9 of these 10
+ * addresses carry `latitude`/`longitude` — approximate, hand-picked
+ * city-level or ZIP-area mock points, never geocoded and never claimed to
+ * match the fabricated street address itself. `CEDAR_ADDRESS` (340 Cedar
+ * Row) intentionally has none, so missing-coordinate handling in the UI has
+ * real fixture data to prove itself against. Any user-facing text about
+ * these points must describe them only as approximate city-level/ZIP-area
+ * mock locations — never a specific neighborhood name.
+ */
 export const PROPERTY_FIXTURES: RawPropertyFixture[] = [
   MAPLE_STREET_FIXTURE,
   OAK_AVENUE_FIXTURE,

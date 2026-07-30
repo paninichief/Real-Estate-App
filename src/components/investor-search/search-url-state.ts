@@ -19,7 +19,7 @@ import { EMPTY_FILTERS, PROPERTY_TYPE_OPTIONS, buildOverrides, type FilterFormSt
  *   q            — the written search query (rawQuery)
  *   strategy     — one of the 8 InvestorSearchStrategy keys
  *   sort         — one of the 9 InvestorSearchSort keys
- *   view         — "grid" | "list"
+ *   view         — "grid" | "list" | "map" | "split"
  *   minPrice, maxPrice, beds, baths, type, units, occupancy,
  *   minCashFlow, minCapRate, minCoc, minScore — 1:1 with FilterFormState
  *   qv           — the property id Quick View currently has open
@@ -50,7 +50,7 @@ const PARAM = {
 
 const VALID_STRATEGIES = new Set<string>(Object.keys(STRATEGY_DEFINITIONS));
 const VALID_SORTS = new Set<string>(Object.keys(SORT_LABELS));
-const VALID_VIEW_MODES = new Set<string>(["grid", "list"]);
+const VALID_VIEW_MODES = new Set<string>(["grid", "list", "map", "split"]);
 const VALID_PROPERTY_TYPES = new Set<string>(PROPERTY_TYPE_OPTIONS);
 const VALID_OCCUPANCY = new Set<string>(["occupied", "vacant"]);
 

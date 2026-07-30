@@ -67,7 +67,12 @@ describe("parseSearchUrlState — invalid values safely fall back to defaults", 
   });
 
   it("drops an unrecognized view", () => {
-    expect(parseSearchUrlState(params("view=map")).view).toBe("grid"); // map isn't offered in this batch
+    expect(parseSearchUrlState(params("view=carousel")).view).toBe("grid"); // not one of grid/list/map/split
+  });
+
+  it("accepts the map and split view modes (Batch 4B)", () => {
+    expect(parseSearchUrlState(params("view=map")).view).toBe("map");
+    expect(parseSearchUrlState(params("view=split")).view).toBe("split");
   });
 
   it("drops an unrecognized property type", () => {
