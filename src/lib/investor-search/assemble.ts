@@ -5,9 +5,9 @@ import { getMockComparableSales } from "@/lib/comparable-sales/fixtures";
 import { evaluateComparableSales } from "@/lib/comparable-sales/engine";
 import { calculateInvestorFinancials } from "@/lib/investor-analysis/calculate-investor-financials";
 import { getScoringRubricSource, scoreProperty } from "@/lib/scoring";
-import type { InvestorSearchResponse, InvestorSearchResult, InvestorSearchSort, InvestorSearchStrategy, SearchNotice } from "@/types/investor-search";
+import type { InvestorSearchCriteria, InvestorSearchResponse, InvestorSearchResult, InvestorSearchSort, InvestorSearchStrategy, SearchNotice } from "@/types/investor-search";
 import { parseInvestorSearchQuery } from "./parser";
-import { applyStrategy } from "./strategies";
+import { applyStrategy, applyCriteriaOverrides } from "./strategies";
 import { evaluateCriteriaForProperty } from "./filter";
 import { deriveEmphasizedCategories, computeMatchScore, buildMatchReasons } from "./match-score";
 import { sortResults } from "./sort";
@@ -40,11 +40,21 @@ export interface InvestorSearchOptions {
   sort?: InvestorSearchSort;
   /** Reference date passed through to the comps/scoring engines for deterministic tests — defaults to "now" in production, exactly like those engines' own default. */
   asOfDate?: Date;
+  /**
+   * Milestone 4 Part 2 Batch 2: explicit filter-control values (a "Min
+   * Price" field, a "Property Type" select, etc.). Applied last, after the
+   * written query is parsed and the strategy has filled its gaps — a
+   * defined value here OVERRIDES the same field's parsed/strategy value,
+   * since it represents the most deliberate, most recent user action. See
+   * `applyCriteriaOverrides` (strategies.ts) for the exact merge rules.
+   */
+  criteriaOverrides?: Partial<InvestorSearchCriteria>;
 }
 
 export async function searchInvestorProperties(options: InvestorSearchOptions = {}): Promise<InvestorSearchResponse> {
   const parsed = parseInvestorSearchQuery(options.query ?? "");
-  const criteria = applyStrategy(parsed, options.strategy);
+  const withStrategy = applyStrategy(parsed, options.strategy);
+  const criteria = applyCriteriaOverrides(withStrategy, options.criteriaOverrides);
   const sort = options.sort ?? "best_match";
   const emphasizedCategories = deriveEmphasizedCategories(criteria);
 
@@ -110,11 +120,13 @@ export async function searchInvestorProperties(options: InvestorSearchOptions = 
   if (sortNotice) searchNotices.push(sortNotice);
 
   // SECTION 8 RESTRICTION: preserve intent, never fabricate a status, always disclose the deferral.
+  // Batch 2A section E: shortened copy — same code, same severity, same
+  // once-per-response placement, same underlying deferred behavior.
   if (criteria.section8) {
     searchNotices.push({
       code: "section8_verification_deferred",
       message:
-        "Section 8 verification and suitability analysis are not available in Milestone 4. Your Section 8 interest was noted, but no property is labeled Section 8 approved, eligible, occupied, or recommended. Other supported criteria (location, price, bedrooms, cash flow, etc.) were still applied.",
+        "Section 8 verification is not available yet. Your other supported criteria are still applied, but no property is labeled Section 8 approved, eligible, occupied, or recommended.",
       severity: "warning",
     });
   }

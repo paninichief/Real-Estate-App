@@ -40,8 +40,10 @@ describe("searchInvestorProperties — WEBSITE_SPEC.md section 10.4 mandated spe
 
     const section8Notice = response.notices.find((n) => n.code === "section8_verification_deferred");
     expect(section8Notice).toBeDefined();
+    // Batch 2A section E: shortened copy — same code, same underlying deferred behavior.
     expect(section8Notice!.message).toContain("Section 8 verification");
-    expect(section8Notice!.message).toContain("not available in Milestone 4");
+    expect(section8Notice!.message).toContain("not available yet");
+    expect(section8Notice!.message.toLowerCase()).toContain("no property is labeled section 8 approved");
 
     // Detroit filtering still applies — every returned result is actually in Detroit.
     for (const result of response.results) {
@@ -137,6 +139,43 @@ describe("searchInvestorProperties — filtering end-to-end", () => {
   it("returns zero results, not an error, for an impossible combination of hard filters", async () => {
     const response = await searchInvestorProperties({ query: "Detroit under $1", asOfDate: ASOF });
     expect(response.results).toEqual([]);
+  });
+});
+
+describe("searchInvestorProperties — criteriaOverrides end-to-end (Milestone 4 Part 2 Batch 2)", () => {
+  it("an explicit filter-panel override actually narrows real results, overriding the parsed query's own value", async () => {
+    const withoutOverride = await searchInvestorProperties({ query: "Detroit under $200,000", asOfDate: ASOF });
+    expect(withoutOverride.results.map((r) => r.property.id)).not.toContain("prop-poplar-77"); // $210,000, excluded by the parsed $200,000 cap
+    const withOverride = await searchInvestorProperties({
+      query: "Detroit under $200,000",
+      criteriaOverrides: { maxPrice: 300000 },
+      asOfDate: ASOF,
+    });
+    // Overriding maxPrice to 300000 admits prop-poplar-77 ($210,000), which the parsed $200,000 cap excluded.
+    expect(withOverride.results.map((r) => r.property.id)).toContain("prop-poplar-77");
+    expect(withOverride.criteria.maxPrice).toBe(300000);
+    expect(withOverride.criteria.rawQuery).toBe("Detroit under $200,000"); // written query preserved for display
+  });
+
+  it("preserves the original written query for display even when overrides change filtering", async () => {
+    const response = await searchInvestorProperties({
+      query: "beginner-friendly properties",
+      criteriaOverrides: { maxPrice: 150000 },
+      asOfDate: ASOF,
+    });
+    expect(response.criteria.rawQuery).toBe("beginner-friendly properties");
+    expect(response.criteria.beginnerFriendly).toBe(true); // parsed field untouched by the unrelated override
+    expect(response.criteria.maxPrice).toBe(150000);
+  });
+
+  it("an override combines with a strategy without erasing the strategy's own criteria", async () => {
+    const response = await searchInvestorProperties({
+      strategy: "fix_and_flip",
+      criteriaOverrides: { maxPrice: 200000 },
+      asOfDate: ASOF,
+    });
+    expect(response.criteria.fixAndFlipFocus).toBe(true);
+    expect(response.criteria.maxPrice).toBe(200000);
   });
 });
 

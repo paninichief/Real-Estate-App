@@ -112,3 +112,38 @@ export function applyStrategy(
 
   return merged;
 }
+
+/** Fields `applyCriteriaOverrides` never touches, even if present in the caller's object — both are always derived from/preserve the written query, never a filter-control concern. */
+const NON_OVERRIDABLE_KEYS = new Set<keyof InvestorSearchCriteria>(["rawQuery", "unrecognizedTerms"]);
+
+/**
+ * Overlays explicit filter-control values (Milestone 4 Part 2 Batch 2's
+ * filter panel) on top of already-parsed-and-strategy-filled criteria.
+ * Unlike `applyStrategy` (which only fills gaps left unset), an override
+ * REPLACES whatever value was already there — for a key actually present in
+ * `overrides` with a defined value, explicit filter-panel input is the most
+ * deliberate, most recent user action, so it wins over both the written
+ * query and the selected strategy for that one field. A key absent from
+ * `overrides`, or present but `undefined`, is left completely untouched —
+ * this is what keeps an empty/cleared filter control from erasing anything
+ * the written query or strategy already established for a DIFFERENT field.
+ * `rawQuery`/`unrecognizedTerms` can never be overridden, so the original
+ * written query is always preserved for display. Never mutates its input.
+ */
+export function applyCriteriaOverrides(
+  criteria: InvestorSearchCriteria,
+  overrides: Partial<InvestorSearchCriteria> | undefined,
+): InvestorSearchCriteria {
+  if (!overrides) return { ...criteria };
+
+  const merged: InvestorSearchCriteria = { ...criteria };
+
+  for (const [key, value] of Object.entries(overrides) as Array<
+    [keyof InvestorSearchCriteria, InvestorSearchCriteria[keyof InvestorSearchCriteria]]
+  >) {
+    if (value === undefined || NON_OVERRIDABLE_KEYS.has(key)) continue;
+    (merged as unknown as Record<string, unknown>)[key] = value;
+  }
+
+  return merged;
+}

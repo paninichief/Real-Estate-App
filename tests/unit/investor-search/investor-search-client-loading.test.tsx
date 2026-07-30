@@ -1,0 +1,69 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import type { InvestorSearchResponse } from "@/types/investor-search";
+
+/**
+ * Isolated in its own file because it mocks the search Server Action to
+ * control timing/outcome — every other investor-search UI test exercises
+ * the real engine directly (see investor-search-client.test.tsx).
+ */
+
+const emptyResponse: InvestorSearchResponse = {
+  criteria: { rawQuery: "", unrecognizedTerms: [] },
+  sort: "best_match",
+  results: [],
+  followUps: [],
+  notices: [],
+  emphasizedCategories: ["balanced_deal_quality"],
+};
+
+let pendingResolve: ((response: InvestorSearchResponse) => void) | undefined;
+let pendingReject: ((error: Error) => void) | undefined;
+
+vi.mock("@/lib/investor-search/search-action", () => ({
+  runInvestorSearch: vi.fn(
+    () =>
+      new Promise<InvestorSearchResponse>((resolve, reject) => {
+        pendingResolve = resolve;
+        pendingReject = reject;
+      }),
+  ),
+}));
+
+beforeEach(() => {
+  pendingResolve = undefined;
+  pendingReject = undefined;
+});
+
+describe("InvestorSearchClient — loading state", () => {
+  it("shows a loading indicator while a search is in flight, then clears it once results arrive", async () => {
+    const { InvestorSearchClient } = await import("@/components/investor-search/investor-search-client");
+    render(<InvestorSearchClient initialResponse={emptyResponse} photosById={{}} />);
+
+    fireEvent.change(screen.getByLabelText("Describe what you're looking for"), { target: { value: "Detroit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(await screen.findByText("Searching…")).toBeInTheDocument();
+
+    pendingResolve?.({ ...emptyResponse, results: [] });
+
+    await waitFor(() => expect(screen.queryByText("Searching…")).not.toBeInTheDocument());
+  });
+});
+
+describe("InvestorSearchClient — error state", () => {
+  it("shows an error message rather than crashing when the search fails, and never falls back to a fabricated result", async () => {
+    const { InvestorSearchClient } = await import("@/components/investor-search/investor-search-client");
+    render(<InvestorSearchClient initialResponse={emptyResponse} photosById={{}} />);
+
+    fireEvent.change(screen.getByLabelText("Describe what you're looking for"), { target: { value: "Detroit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+
+    await screen.findByText("Searching…");
+    pendingReject?.(new Error("boom"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/something went wrong/i);
+    // Never falls back to a fabricated non-zero result set on failure.
+    expect(screen.getByText("0 properties found")).toBeInTheDocument();
+  });
+});
