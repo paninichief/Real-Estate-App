@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { searchInvestorProperties } from "@/lib/investor-search/assemble";
+import { computeMatchScore } from "@/lib/investor-search/match-score";
 import { PROPERTY_FIXTURES } from "@/lib/property-data/fixtures/properties";
 
 const ASOF = new Date("2026-07-29T00:00:00.000Z");
@@ -129,6 +130,44 @@ describe("searchInvestorProperties — strategy end-to-end", () => {
   });
 });
 
+describe("searchInvestorProperties — ranking priority end-to-end (Batch 5A-2, Finding 2)", () => {
+  it("REQUIRED EXAMPLE: written 'lower risk' + selected strategy Appreciation — emphasizedCategories stays the unchanged flat union, emphasisSignals shows written (0.45) dominating strategy (0.15)", async () => {
+    const response = await searchInvestorProperties({ query: "lower risk", strategy: "appreciation", asOfDate: ASOF });
+
+    expect(response.criteria.lowerRisk).toBe(true); // from the written query
+    expect(response.criteria.appreciationFocus).toBe(true); // strategy fills the gap the written query left unset — unchanged behavior
+
+    // emphasizedCategories: unchanged shape — still the flat, source-agnostic union.
+    expect(response.emphasizedCategories).toEqual(expect.arrayContaining(["risk", "appreciation"]));
+    expect(response.emphasizedCategories).toHaveLength(2);
+
+    // emphasisSignals: the new, separately-typed transparency field — written dominates strategy.
+    const risk = response.emphasisSignals.find((s) => s.category === "risk" && s.source === "written_or_filter");
+    const appreciation = response.emphasisSignals.find((s) => s.category === "appreciation" && s.source === "strategy");
+    expect(risk?.weight).toBeCloseTo(0.45, 10);
+    expect(appreciation?.weight).toBeCloseTo(0.15, 10);
+    expect(response.emphasisSignals.find((s) => s.source === "overall")?.weight).toBeCloseTo(0.4, 10);
+  });
+
+  it("a single-source search (strategy only) numerically matches pre-Batch-5A-2 behavior — same matchScore as computeMatchScore's flat-list formula would produce", async () => {
+    const response = await searchInvestorProperties({ strategy: "fix_and_flip", asOfDate: ASOF });
+    expect(response.emphasizedCategories).toEqual(["flip_potential"]);
+    expect(response.results.length).toBeGreaterThan(0); // otherwise the loop below would vacuously pass without proving anything
+    // Batch 5A-3 test-quality fix 3: single source (strategy only, no
+    // written emphasis) means the tiered formula must fall back to the full
+    // legacy 0.6 pool — proven here by exact equality against an
+    // INDEPENDENTLY computed reference score using `computeMatchScore`
+    // itself (the same legacy flat-list formula `match-score.test.ts`
+    // verifies directly), not merely a plausible-range check.
+    for (const result of response.results) {
+      const reference = computeMatchScore(result.scoreReport, response.emphasizedCategories);
+      expect(result.matchScore).toBe(reference.matchScore);
+      expect(result.matchScoreStatus).toBe(reference.matchScoreStatus);
+      expect(result.matchScoreConfidence).toBe(reference.matchScoreConfidence);
+    }
+  });
+});
+
 describe("searchInvestorProperties — filtering end-to-end", () => {
   it("filters by Detroit + price together, excluding both non-Detroit and over-budget properties", async () => {
     const response = await searchInvestorProperties({ query: "Detroit under $200,000", asOfDate: ASOF });
@@ -231,6 +270,37 @@ describe("searchInvestorProperties — missing-data honesty end-to-end", () => {
   it("excludes a sparse property from a financial hard filter it cannot satisfy, never silently passing it", async () => {
     const response = await searchInvestorProperties({ query: "Detroit with monthly cash flow of $10", asOfDate: ASOF });
     expect(response.results.find((r) => r.property.id === "prop-cedar-340")).toBeUndefined();
+  });
+});
+
+describe("searchInvestorProperties — financial-filter estimate-based notice (Batch 5A-1b, Finding 5)", () => {
+  it("shows the response-level financial-filter notice exactly once when a monthly cash flow hard filter is active", async () => {
+    const response = await searchInvestorProperties({ query: "Detroit with monthly cash flow of $10", asOfDate: ASOF });
+    const notices = response.notices.filter((n) => n.code === "financial_filter_uses_estimates");
+    expect(notices).toHaveLength(1);
+    expect(notices[0].message).toBe("Financial filters use estimate-based metrics from mock and default inputs.");
+  });
+
+  it("shows the notice for a cap-rate hard filter too", async () => {
+    const response = await searchInvestorProperties({ criteriaOverrides: { minCapRatePercent: 5 }, asOfDate: ASOF });
+    expect(response.notices.filter((n) => n.code === "financial_filter_uses_estimates")).toHaveLength(1);
+  });
+
+  it("shows the notice for a cash-on-cash-return hard filter too", async () => {
+    const response = await searchInvestorProperties({ criteriaOverrides: { minCashOnCashReturnPercent: 5 }, asOfDate: ASOF });
+    expect(response.notices.filter((n) => n.code === "financial_filter_uses_estimates")).toHaveLength(1);
+  });
+
+  it("never shows the notice when no financial hard filter is active", async () => {
+    const response = await searchInvestorProperties({ query: "Detroit rentals", asOfDate: ASOF });
+    expect(response.notices.some((n) => n.code === "financial_filter_uses_estimates")).toBe(false);
+  });
+
+  it("is disclosed once at the response level, never duplicated per result", async () => {
+    const response = await searchInvestorProperties({ query: "Detroit with monthly cash flow of $10", asOfDate: ASOF });
+    for (const result of response.results) {
+      expect(result.notices.some((n) => n.code === "financial_filter_uses_estimates")).toBe(false);
+    }
   });
 });
 

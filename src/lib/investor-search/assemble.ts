@@ -7,9 +7,9 @@ import { calculateInvestorFinancials } from "@/lib/investor-analysis/calculate-i
 import { getScoringRubricSource, scoreProperty } from "@/lib/scoring";
 import type { InvestorSearchCriteria, InvestorSearchResponse, InvestorSearchResult, InvestorSearchSort, InvestorSearchStrategy, SearchNotice } from "@/types/investor-search";
 import { parseInvestorSearchQuery } from "./parser";
-import { applyStrategy, applyCriteriaOverrides } from "./strategies";
+import { applyStrategy, applyCriteriaOverrides, STRATEGY_DEFINITIONS } from "./strategies";
 import { evaluateCriteriaForProperty } from "./filter";
-import { deriveEmphasizedCategories, computeMatchScore, buildMatchReasons } from "./match-score";
+import { deriveEmphasizedCategories, deriveWrittenOrFilterCategories, buildEmphasisSignals, computeTieredMatchScore, buildMatchReasons } from "./match-score";
 import { sortResults } from "./sort";
 import { generateFollowUps } from "./follow-ups";
 
@@ -56,7 +56,23 @@ export async function searchInvestorProperties(options: InvestorSearchOptions = 
   const withStrategy = applyStrategy(parsed, options.strategy);
   const criteria = applyCriteriaOverrides(withStrategy, options.criteriaOverrides);
   const sort = options.sort ?? "best_match";
+  // Preserved exactly as before (Batch 5A-2) — the flat, source-agnostic
+  // transparency field; no longer what actually drives matchScore below.
   const emphasizedCategories = deriveEmphasizedCategories(criteria);
+
+  // Batch 5A-2 (Finding 2): written-query/explicit-filter emphasis is read
+  // from criteria BEFORE the strategy's own gap-filled defaults are merged
+  // in (`writtenOrFilterCriteria`, distinct from the fully-merged `criteria`
+  // above) — this is what lets the two tiers be told apart at all. The
+  // strategy's own single emphasized category comes directly from its
+  // already-correct, single-source definition, never re-derived lossily
+  // through the flattened merged criteria the way `emphasizedCategories`
+  // still is. Built once per search — every property's match score reuses
+  // this same signal list.
+  const writtenOrFilterCriteria = applyCriteriaOverrides(parsed, options.criteriaOverrides);
+  const writtenOrFilterCategories = deriveWrittenOrFilterCategories(writtenOrFilterCriteria);
+  const strategyCategory = options.strategy ? STRATEGY_DEFINITIONS[options.strategy].emphasizedCategory : null;
+  const emphasisSignals = buildEmphasisSignals({ writtenOrFilterCategories, strategyCategory });
 
   const provider = getMockPropertyDataProvider();
   const rubricSource = getScoringRubricSource();
@@ -78,7 +94,7 @@ export async function searchInvestorProperties(options: InvestorSearchOptions = 
     const evaluation = evaluateCriteriaForProperty(property, profile, financials, comps, scoreReport, criteria);
     if (!evaluation.passesHardFilters) continue;
 
-    const matchScoreResult = computeMatchScore(scoreReport, emphasizedCategories);
+    const matchScoreResult = computeTieredMatchScore(scoreReport, emphasisSignals);
     const matchReasons = buildMatchReasons(scoreReport, criteria, emphasizedCategories, evaluation.applied);
 
     // Batch 1A section E: globally unsupported/deferred criteria (Section 8
@@ -138,7 +154,25 @@ export async function searchInvestorProperties(options: InvestorSearchOptions = 
     });
   }
 
+  // Batch 5A-1b (Finding 5): a financial hard filter is only ever evaluated
+  // against a "calculated" metric, whose own provenance pill (see
+  // metric-display.tsx) already discloses per-property estimate quality —
+  // this is the one, response-level, once-only notice that the filter
+  // itself relied on those same estimate-based figures, never repeated per
+  // card.
+  if (
+    criteria.minMonthlyCashFlow !== undefined ||
+    criteria.minCapRatePercent !== undefined ||
+    criteria.minCashOnCashReturnPercent !== undefined
+  ) {
+    searchNotices.push({
+      code: "financial_filter_uses_estimates",
+      message: "Financial filters use estimate-based metrics from mock and default inputs.",
+      severity: "info",
+    });
+  }
+
   const followUps = generateFollowUps(criteria);
 
-  return { criteria, sort, results: sorted, followUps, notices: searchNotices, emphasizedCategories };
+  return { criteria, sort, results: sorted, followUps, notices: searchNotices, emphasizedCategories, emphasisSignals };
 }

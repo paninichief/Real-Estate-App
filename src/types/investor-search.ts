@@ -172,6 +172,21 @@ export interface InvestorSearchResult {
   rubricVersion: string;
 }
 
+/**
+ * Batch 5A-2 (Finding 2: written-query ranking priority). Which tier
+ * supplied one emphasized category's ranking weight — `"overall"` is the
+ * fixed Part 1 Overall Investor Score signal (never tied to a specific
+ * `ScoringCategory`, hence `category: null` on that one entry); every other
+ * entry names the exact category it emphasizes.
+ */
+export type EmphasisSource = "written_or_filter" | "strategy" | "overall";
+
+export interface EmphasisSignal {
+  category: ScoringCategory | null;
+  source: EmphasisSource;
+  weight: number;
+}
+
 export interface InvestorSearchResponse {
   criteria: InvestorSearchCriteria;
   sort: InvestorSearchSort;
@@ -180,6 +195,8 @@ export interface InvestorSearchResponse {
   followUps: SearchFollowUp[];
   /** Search-wide notices (e.g. Section 8 verification deferred, sort has no supporting data) — distinct from any one result's own notices. */
   notices: SearchNotice[];
-  /** Emphasized category dimensions derived from the criteria (vague wording + strategy), used to compute matchScore/matchReasons — exposed for transparency/testability. */
+  /** Emphasized category dimensions derived from the criteria (vague wording + strategy), used to compute matchReasons and (pre-Batch-5A-2) matchScore — exposed for transparency/testability. Unchanged in shape: still the flat union of every emphasized category, regardless of source. */
   emphasizedCategories: ScoringCategory[];
+  /** Batch 5A-2: the detailed, per-source weighted breakdown actually used to compute each result's matchScore — written-query/explicit-filter preferences (0.45) outweigh a selected strategy (0.15) when both are present; a single source keeps the full legacy pool. See match-score.ts's own doc comment for the exact formula. */
+  emphasisSignals: EmphasisSignal[];
 }

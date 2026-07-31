@@ -9,7 +9,7 @@ import { render, screen, within, fireEvent, waitFor } from "@testing-library/rea
 vi.mock("next/navigation", () => ({ usePathname: () => "/investor-search" }));
 
 import { InvestorSearchClient } from "@/components/investor-search/investor-search-client";
-import { DEFAULT_SEARCH_URL_STATE } from "@/components/investor-search/search-url-state";
+import { DEFAULT_SEARCH_URL_STATE, parseSearchUrlState } from "@/components/investor-search/search-url-state";
 import { runInvestorSearch } from "@/lib/investor-search/search-action";
 import * as searchActionModule from "@/lib/investor-search/search-action";
 import { PROPERTY_FIXTURES } from "@/lib/property-data/fixtures/properties";
@@ -343,6 +343,12 @@ describe("InvestorSearchClient — property card honesty", () => {
     expect(within(card).getByText("8.55%")).toBeInTheDocument(); // cap rate
   });
 
+  it("shows an 'Estimate-based' provenance pill next to a calculated financial metric (Batch 5A-1b, Finding 5)", async () => {
+    await renderClient();
+    const card = screen.getByRole("heading", { name: "812 Oak Avenue" }).closest("article")!;
+    expect(within(card).getAllByText("Estimate-based").length).toBeGreaterThan(0);
+  });
+
   it("shows 'Not available' rather than zero for missing financial metrics", async () => {
     await renderClient();
     const card = screen.getByRole("heading", { name: "340 Cedar Row" }).closest("article")!;
@@ -499,6 +505,17 @@ describe("InvestorSearchClient — no live API / no AI / no persistence / no fix
  */
 function resetUrl() {
   window.history.replaceState(null, "", "/investor-search");
+}
+
+/** Shared by the stale-search-response (Batch 5A-1a) and popstate-sequencing (Batch 5A-3, Finding 2) test blocks, both of which need manually-controlled, intentionally out-of-order-resolving promises. */
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 describe("InvestorSearchClient — Quick View panel (Batch 3 sections A/B)", () => {
@@ -696,25 +713,33 @@ describe("InvestorSearchClient — browser Back/Forward restoration (Batch 3 sec
 });
 
 /**
- * Batch 3A regression tests. The Batch 3 tests above only ever simulate a
+ * Batch 3A regression tests, REVISED for Batch 5A-1a (Finding 3: Quick View
+ * browser-history behavior). The Batch 3 tests above only ever simulate a
  * Back/Forward navigation by manually constructing a URL with
- * `pushState`/`dispatchEvent(new PopStateEvent(...))` — that proves
- * "if a popstate event delivers this URL, the app restores correctly," but
- * it never actually drives the app's own push/replace calls through a real
- * browser history stack, so it could never have caught the reported bug: on
- * close, the app used `replace` instead of `push`, which overwrote the
- * "Quick View open" entry instead of adding a new "closed" entry after it —
- * so a real Back button, which moves to the previous stack entry (not to
- * "whatever URL you construct next"), landed one entry further back than
- * intended and skipped the open state entirely. These tests use the real
- * `window.history.back()`/`forward()` (which jsdom implements against its
- * own internal stack, exactly like a browser) after driving the UI through
- * actual clicks/keydowns, so they exercise the exact reported repro.
+ * `pushState`/`dispatchEvent(new PopStateEvent(...))` — that proves "if a
+ * popstate event delivers this URL, the app restores correctly," but never
+ * drives the app's own push/replace calls through a real browser history
+ * stack. These tests use the real `window.history.back()`/`forward()`
+ * (which jsdom implements against its own internal stack, exactly like a
+ * browser) after driving the UI through actual clicks/keydowns.
+ *
+ * Batch 3A originally fixed closing to use `push` (so Back returned to the
+ * open state) instead of `replace` (which clobbered it) — but `push` on
+ * close meant EVERY close added its own stack entry on top of the open
+ * one, so leaving the page after opening-then-closing took two Back
+ * presses, not one (the exact bug Codex Finding 3 reported). Batch 5A-1a
+ * fixes this by making close call `history.back()` itself instead of
+ * pushing a new entry — the tagged "open" entry is never removed, just left
+ * behind the current position, so it's Forward (not Back) that returns to
+ * it. The tests below assert this corrected contract; the "Back reopens
+ * after Close" tests they replace tested the old, now-fixed bug's own
+ * shape and would otherwise have to keep failing forever for the fix to be
+ * considered working.
  */
-describe("InvestorSearchClient — Quick View real Back/Forward navigation (Batch 3A regression)", () => {
+describe("InvestorSearchClient — Quick View real Back/Forward navigation (Batch 3A regression, revised Batch 5A-1a)", () => {
   beforeEach(resetUrl);
 
-  it("reopens Quick View when Back is pressed after closing it with Escape", async () => {
+  it("reopens Quick View when Forward is pressed after closing it with Escape", async () => {
     await renderClient();
     const card = screen.getByRole("heading", { name: "514 Maple Street" }).closest("article")!;
     fireEvent.click(within(card).getByRole("button", { name: "Quick view" }));
@@ -723,11 +748,14 @@ describe("InvestorSearchClient — Quick View real Back/Forward navigation (Batc
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    window.history.back();
+    // Closing already moved the current position back to the pre-open
+    // entry (via history.back() inside handleCloseQuickView) — the tagged
+    // "open" entry is still there, just ahead of us, so Forward reaches it.
+    window.history.forward();
     await screen.findByRole("dialog", { name: /514 Maple Street/ });
   });
 
-  it("reopens Quick View when Back is pressed after closing it with the close button (Escape and the close button behave identically)", async () => {
+  it("reopens Quick View when Forward is pressed after closing it with the close button (Escape and the close button behave identically)", async () => {
     await renderClient();
     const card = screen.getByRole("heading", { name: "812 Oak Avenue" }).closest("article")!;
     fireEvent.click(within(card).getByRole("button", { name: "Quick view" }));
@@ -735,11 +763,11 @@ describe("InvestorSearchClient — Quick View real Back/Forward navigation (Batc
     fireEvent.click(within(dialog).getByRole("button", { name: "Close quick view" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    window.history.back();
+    window.history.forward();
     await screen.findByRole("dialog", { name: /812 Oak Avenue/ });
   });
 
-  it("closes Quick View again when Forward is pressed after Back reopened it", async () => {
+  it("closes Quick View again when Back is pressed after Forward reopened it", async () => {
     await renderClient();
     const card = screen.getByRole("heading", { name: "514 Maple Street" }).closest("article")!;
     fireEvent.click(within(card).getByRole("button", { name: "Quick view" }));
@@ -747,10 +775,10 @@ describe("InvestorSearchClient — Quick View real Back/Forward navigation (Batc
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    window.history.back();
+    window.history.forward();
     await screen.findByRole("dialog", { name: /514 Maple Street/ });
 
-    window.history.forward();
+    window.history.back();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
@@ -764,7 +792,7 @@ describe("InvestorSearchClient — Quick View real Back/Forward navigation (Batc
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("never re-runs the search across an open → close (Escape) → Back → Forward sequence", async () => {
+  it("never re-runs the search across an open → close (Escape) → Forward → Back sequence", async () => {
     await renderClient();
     const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
     spy.mockClear();
@@ -775,13 +803,110 @@ describe("InvestorSearchClient — Quick View real Back/Forward navigation (Batc
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    window.history.back();
-    await screen.findByRole("dialog");
     window.history.forward();
+    await screen.findByRole("dialog");
+    window.history.back();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe("InvestorSearchClient — Quick View history mechanics (Batch 5A-1a)", () => {
+  beforeEach(resetUrl);
+
+  it("opening calls pushState exactly once with a tagged marker; explicit Close calls history.back() exactly once and never pushState again", async () => {
+    await renderClient();
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    const backSpy = vi.spyOn(window.history, "back");
+    pushSpy.mockClear();
+    backSpy.mockClear();
+
+    const card = screen.getByRole("heading", { name: "514 Maple Street" }).closest("article")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Quick view" }));
+    const dialog = await screen.findByRole("dialog", { name: /514 Maple Street/ });
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(pushSpy.mock.calls[0][0]).toMatchObject({ investorSearchQuickView: { propertyId: "prop-maple-514" } });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close quick view" }));
+    expect(backSpy).toHaveBeenCalledTimes(1);
+    expect(pushSpy).toHaveBeenCalledTimes(1); // still just the one push from opening — closing never pushes
+
+    pushSpy.mockRestore();
+    backSpy.mockRestore();
+  });
+
+  it("Escape produces the identical pushState/back call pattern as the Close button", async () => {
+    await renderClient();
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    const backSpy = vi.spyOn(window.history, "back");
+    pushSpy.mockClear();
+    backSpy.mockClear();
+
+    const card = screen.getByRole("heading", { name: "514 Maple Street" }).closest("article")!;
+    fireEvent.click(within(card).getByRole("button", { name: "Quick view" }));
+    await screen.findByRole("dialog", { name: /514 Maple Street/ });
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(pushSpy).toHaveBeenCalledTimes(1);
+    expect(backSpy).toHaveBeenCalledTimes(1);
+
+    pushSpy.mockRestore();
+    backSpy.mockRestore();
+  });
+
+  it("no repeated open/close navigation loop: open → close → open → close calls pushState exactly twice and back() exactly twice, never accumulating extra calls", async () => {
+    await renderClient();
+    const pushSpy = vi.spyOn(window.history, "pushState");
+    const backSpy = vi.spyOn(window.history, "back");
+    pushSpy.mockClear();
+    backSpy.mockClear();
+
+    const card = screen.getByRole("heading", { name: "514 Maple Street" }).closest("article")!;
+
+    fireEvent.click(within(card).getByRole("button", { name: "Quick view" }));
+    let dialog = await screen.findByRole("dialog", { name: /514 Maple Street/ });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close quick view" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    fireEvent.click(within(card).getByRole("button", { name: "Quick view" }));
+    dialog = await screen.findByRole("dialog", { name: /514 Maple Street/ });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close quick view" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(pushSpy).toHaveBeenCalledTimes(2);
+    expect(backSpy).toHaveBeenCalledTimes(2);
+
+    pushSpy.mockRestore();
+    backSpy.mockRestore();
+  });
+
+  it("closes a Quick View restored from a directly-loaded qv URL via replaceState, not history.back() (there is no app-pushed entry to move back to)", async () => {
+    const response = await initialResponse();
+    render(
+      <InvestorSearchClient
+        initialResponse={response}
+        photosById={emptyPhotos()}
+        initialUrlState={{ ...DEFAULT_SEARCH_URL_STATE, quickViewPropertyId: "prop-maple-514" }}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog", { name: /514 Maple Street/ });
+
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
+    const backSpy = vi.spyOn(window.history, "back");
+    replaceSpy.mockClear();
+    backSpy.mockClear();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close quick view" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(backSpy).not.toHaveBeenCalled();
+    expect(replaceSpy).toHaveBeenCalled();
+    expect(new URLSearchParams(window.location.search).has("qv")).toBe(false);
+
+    replaceSpy.mockRestore();
+    backSpy.mockRestore();
   });
 });
 
@@ -878,5 +1003,494 @@ describe("InvestorSearchClient — no duplicate or unnecessary search execution 
 
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
+  });
+});
+
+/**
+ * Batch 5A-1a (Finding 1: stale search responses). Every case here uses
+ * manually-controlled, intentionally out-of-order-resolving promises — the
+ * request dispatched FIRST is made to resolve LAST — to prove the guard
+ * inside `runSearch` (a monotonic id it increments and captures itself)
+ * discards a stale resolution regardless of timing, not just regardless of
+ * which one happens to finish first in practice.
+ */
+describe("InvestorSearchClient — stale search response guarding (Batch 5A-1a, Finding 1)", () => {
+  beforeEach(resetUrl);
+
+  it("rapid filter edits: an older request that resolves after a newer one never overwrites it", async () => {
+    await renderClient();
+    // Precomputed with the REAL, unmocked engine — realistic fixture data, not hand-built objects.
+    const narrowResponse = await runInvestorSearch({ criteriaOverrides: { maxPrice: 100000 } }); // excludes "455 Spruce Street" ($142,000)
+    const wideResponse = await runInvestorSearch({ criteriaOverrides: { maxPrice: 200000 } }); // includes "455 Spruce Street"
+
+    const deferredA = createDeferred<InvestorSearchResponse>();
+    const deferredB = createDeferred<InvestorSearchResponse>();
+    const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+    spy.mockClear();
+    spy.mockImplementationOnce(() => deferredA.promise).mockImplementationOnce(() => deferredB.promise);
+
+    fireEvent.change(screen.getByLabelText("Maximum price ($)"), { target: { value: "100000" } }); // dispatched first (A, older)
+    fireEvent.change(screen.getByLabelText("Maximum price ($)"), { target: { value: "200000" } }); // dispatched second (B, newer)
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    // Out-of-order resolution: B (newer) resolves first; A (older) resolves last.
+    deferredB.resolve(wideResponse);
+    await waitFor(() => expect(screen.getByText("455 Spruce Street")).toBeInTheDocument());
+
+    deferredA.resolve(narrowResponse);
+    await new Promise((r) => setTimeout(r, 0)); // give A's late resolution a turn to (not) apply
+    expect(screen.getByText("455 Spruce Street")).toBeInTheDocument(); // B's outcome must still be showing
+    expect(screen.getByText(/properties found/)).toBeInTheDocument();
+
+    spy.mockRestore();
+  });
+
+  it("query submission racing a filter edit: only the later-dispatched request's outcome is ever applied", async () => {
+    await renderClient();
+    const filterResponse = await runInvestorSearch({ criteriaOverrides: { maxPrice: 100000 } });
+    const queryResponse = await runInvestorSearch({ query: "Detroit" });
+
+    const deferredFilter = createDeferred<InvestorSearchResponse>();
+    const deferredQuery = createDeferred<InvestorSearchResponse>();
+    const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+    spy.mockClear();
+    spy.mockImplementationOnce(() => deferredFilter.promise).mockImplementationOnce(() => deferredQuery.promise);
+
+    fireEvent.change(screen.getByLabelText("Maximum price ($)"), { target: { value: "100000" } }); // dispatched first (older)
+    fireEvent.change(screen.getByLabelText("Describe what you're looking for"), { target: { value: "Detroit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" })); // dispatched second (newer)
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    deferredQuery.resolve(queryResponse); // newer resolves first
+    await waitFor(() => expect(screen.queryByText("Searching…")).not.toBeInTheDocument());
+
+    deferredFilter.resolve(filterResponse); // older resolves last
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(screen.getByText(`${queryResponse.results.length} properties found`)).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it("strategy change racing a query submission: a late-rejecting older request never flips a successfully-resolved newer one to error", async () => {
+    await renderClient();
+    const strategyResponse = await runInvestorSearch({ strategy: "lower_risk" });
+
+    const deferredOlder = createDeferred<InvestorSearchResponse>();
+    const deferredNewer = createDeferred<InvestorSearchResponse>();
+    const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+    spy.mockClear();
+    spy.mockImplementationOnce(() => deferredOlder.promise).mockImplementationOnce(() => deferredNewer.promise);
+
+    fireEvent.change(screen.getByLabelText("Describe what you're looking for"), { target: { value: "Detroit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" })); // dispatched first (older)
+    fireEvent.click(within(screen.getByRole("group", { name: "Investor strategies" })).getByRole("button", { name: "Lower risk" })); // dispatched second (newer)
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    deferredNewer.resolve(strategyResponse); // newer resolves successfully first
+    await waitFor(() => expect(screen.queryByText("Searching…")).not.toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    deferredOlder.reject(new Error("stale request failed")); // older rejects afterward
+    await new Promise((r) => setTimeout(r, 0));
+
+    // The newer request's success must still be showing — a stale rejection must never flip status to "error".
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong running this search. Please try again.")).not.toBeInTheDocument();
+
+    spy.mockRestore();
+  });
+
+  it("a sort change made while a search is pending is applied to the response once it resolves, not the sort captured at dispatch time", async () => {
+    await renderClient();
+    // "Lower risk" is a soft ranking preference (never a hard filter — see filter.ts), so all 10 properties remain.
+    const strategyResponse = await runInvestorSearch({ strategy: "lower_risk" });
+    expect(strategyResponse.results).toHaveLength(10);
+
+    const deferred = createDeferred<InvestorSearchResponse>();
+    const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+    spy.mockClear();
+    spy.mockImplementationOnce(() => deferred.promise);
+
+    fireEvent.click(within(screen.getByRole("group", { name: "Investor strategies" })).getByRole("button", { name: "Lower risk" }));
+    expect(spy).toHaveBeenCalledTimes(1);
+    await screen.findByText("Searching…"); // the request is genuinely still pending
+
+    // Sort changed WHILE the search above is still pending.
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "price" } });
+
+    deferred.resolve(strategyResponse); // the pending search finally resolves
+    await waitFor(() => expect(screen.queryByText("Searching…")).not.toBeInTheDocument());
+
+    // "price" sorts ascending (cheapest first, see sort.ts) — the cheapest property overall is 9 Magnolia Court ($89,000).
+    const firstHeading = screen.getAllByRole("heading", { level: 3 })[0];
+    expect(firstHeading).toHaveTextContent("9 Magnolia Court");
+
+    spy.mockRestore();
+  });
+
+  it("sort changed twice while one search is pending: the LAST sort choice wins, never the first", async () => {
+    await renderClient();
+    const strategyResponse = await runInvestorSearch({ strategy: "lower_risk" });
+
+    const deferred = createDeferred<InvestorSearchResponse>();
+    const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+    spy.mockClear();
+    spy.mockImplementationOnce(() => deferred.promise);
+
+    fireEvent.click(within(screen.getByRole("group", { name: "Investor strategies" })).getByRole("button", { name: "Lower risk" }));
+    await screen.findByText("Searching…");
+
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "overall_score" } }); // A — abandoned
+    fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "price" } }); // B — the last one, must win
+
+    deferred.resolve(strategyResponse);
+    await waitFor(() => expect(screen.queryByText("Searching…")).not.toBeInTheDocument());
+
+    const firstHeading = screen.getAllByRole("heading", { level: 3 })[0];
+    expect(firstHeading).toHaveTextContent("9 Magnolia Court"); // price-ascending outcome, not overall_score's
+
+    spy.mockRestore();
+  });
+});
+
+/** Batch 5A-2 (Finding 4): jsdom's `window.matchMedia` polyfill (tests/unit/setup.ts) defaults to `matches: false` — this simulates a desktop-width (≥1024px) viewport for a single test. */
+function mockDesktopViewport(): () => void {
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: true,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+  return () => {
+    window.matchMedia = original;
+  };
+}
+
+describe("InvestorSearchClient — responsive default view (Batch 5A-2, Finding 4)", () => {
+  beforeEach(resetUrl);
+
+  it("desktop-width + no view param at mount resolves to Split", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      await renderClient();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("mobile-width + no view param at mount stays Grid (jsdom's matchMedia polyfill defaults to non-desktop)", async () => {
+    await renderClient();
+    expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("desktop-width + explicit view=list at mount stays List — the resolver never overrides an explicit value", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      const response = await initialResponse();
+      render(
+        <InvestorSearchClient
+          initialResponse={response}
+          photosById={emptyPhotos()}
+          initialUrlState={{ ...DEFAULT_SEARCH_URL_STATE, view: "list", viewExplicit: true }}
+        />,
+      );
+      expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+      // Give the mount effect a turn — it must still be a no-op since view was explicit.
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("desktop-width + invalid view resolves to Split, not Grid (parseSearchUrlState already marks an invalid value as non-explicit)", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      await renderClient(); // DEFAULT_SEARCH_URL_STATE (view: "grid", viewExplicit: false) already models "no explicit value"
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  // Batch 5A-3 test-quality fix 2: the test above only reuses
+  // DEFAULT_SEARCH_URL_STATE, which never actually exercises
+  // `parseSearchUrlState` against a URL carrying a genuinely invalid `view`
+  // value — this drives that real parse path directly.
+  it("a URL with an actually-invalid view value (parsed via parseSearchUrlState, not just the default state) also resolves responsively", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      const parsed = parseSearchUrlState(new URLSearchParams("view=carousel"));
+      expect(parsed.view).toBe("grid");
+      expect(parsed.viewExplicit).toBe(false); // an invalid value parses as non-explicit, same as "absent"
+
+      const response = await initialResponse();
+      render(<InvestorSearchClient initialResponse={response} photosById={emptyPhotos()} initialUrlState={parsed} />);
+
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("a popstate navigation onto a URL with no view param resolves the same responsive default a fresh load would, not a hardcoded Grid fallback", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      await renderClient(); // resolves to Split at mount (desktop width)
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+
+      // Restore to Grid via an explicit URL first, so the popstate below is a genuine "no view param" transition, not a no-op.
+      window.history.pushState(null, "", "/investor-search?view=grid");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true"));
+
+      window.history.pushState(null, "", "/investor-search"); // no view param at all
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("a popstate navigation with an explicit view param always wins over the responsive default", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      await renderClient();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+
+      window.history.pushState(null, "", "/investor-search?view=list");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await waitFor(() => expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true"));
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("never re-runs the search when the responsive default resolves", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      // `renderClient()` itself calls the real `runInvestorSearch` once, for
+      // the initial broad search — the spy is attached (and cleared)
+      // AFTERWARD so it only observes calls made by the responsive-default
+      // effect itself, not that unrelated initial one.
+      await renderClient();
+      const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+      spy.mockClear();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("does not register a resize listener, and a simulated viewport change after initial resolution never changes the active view", async () => {
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const restoreViewport = mockDesktopViewport();
+    try {
+      await renderClient();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+
+      expect(addSpy.mock.calls.some(([eventName]) => eventName === "resize")).toBe(false);
+
+      // Simulate the viewport becoming mobile-width after the fact — the resolver only ever runs at mount/popstate, never on resize.
+      restoreViewport();
+      window.dispatchEvent(new Event("resize"));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      addSpy.mockRestore();
+    }
+  });
+});
+
+/**
+ * Batch 5A-3, Finding 1: `viewModeExplicit` is real client state, separate
+ * from `viewMode` itself — a responsively-resolved mode must never be
+ * written to the URL by a later unrelated update, and an explicit choice
+ * (including Grid, which is otherwise indistinguishable from the untouched
+ * default) must always survive one.
+ */
+describe("InvestorSearchClient — explicit vs. automatic view state (Batch 5A-3, Finding 1)", () => {
+  beforeEach(resetUrl);
+
+  it("an automatically-resolved desktop Split view is never written to the URL by a later unrelated update", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      await renderClient();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+      expect(new URLSearchParams(window.location.search).has("view")).toBe(false);
+
+      fireEvent.change(screen.getByLabelText("Maximum price ($)"), { target: { value: "150000" } });
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get("maxPrice")).toBe("150000"));
+
+      expect(new URLSearchParams(window.location.search).has("view")).toBe(false);
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("an explicit Grid choice on desktop is written to the URL and parses back as explicit", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      await renderClient(); // resolves to Split at mount (desktop width)
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Grid" }));
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get("view")).toBe("grid"));
+
+      const restored = parseSearchUrlState(new URLSearchParams(window.location.search));
+      expect(restored.view).toBe("grid");
+      expect(restored.viewExplicit).toBe(true);
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("an explicit Split choice round-trips through the URL the same way", async () => {
+    await renderClient(); // mobile width (default polyfill) resolves to Grid
+    expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Split" }));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("view")).toBe("split"));
+
+    const restored = parseSearchUrlState(new URLSearchParams(window.location.search));
+    expect(restored.view).toBe("split");
+    expect(restored.viewExplicit).toBe(true);
+  });
+
+  it("a popstate onto a missing/invalid view param resolves responsively again, not frozen at whatever was explicit before", async () => {
+    const restoreViewport = mockDesktopViewport();
+    try {
+      await renderClient();
+      fireEvent.click(screen.getByRole("button", { name: "List" }));
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get("view")).toBe("list"));
+
+      window.history.pushState(null, "", "/investor-search?view=carousel"); // invalid value
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+
+      // Confirm it's genuinely non-explicit again: an unrelated update must not write `view`.
+      fireEvent.change(screen.getByLabelText("Maximum price ($)"), { target: { value: "150000" } });
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get("maxPrice")).toBe("150000"));
+      expect(new URLSearchParams(window.location.search).has("view")).toBe(false);
+    } finally {
+      restoreViewport();
+    }
+  });
+
+  it("a popstate onto an explicit view param stays explicit and survives a later unrelated update", async () => {
+    await renderClient();
+    window.history.pushState(null, "", "/investor-search?view=list");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true"));
+
+    fireEvent.change(screen.getByLabelText("Maximum price ($)"), { target: { value: "150000" } });
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("maxPrice")).toBe("150000"));
+    expect(new URLSearchParams(window.location.search).get("view")).toBe("list");
+  });
+});
+
+/**
+ * Batch 5A-3, Finding 2: `handlePopState` now synchronously updates
+ * `latestSortRef`/`latestSearchStateRef` before dispatching a search or
+ * comparing against "current" state — previously those refs only updated via
+ * a separate no-deps-array passive effect that commits AFTER React
+ * re-renders, leaving a window where a concurrently-resolving search or a
+ * second rapid `popstate` would see stale values.
+ */
+describe("InvestorSearchClient — popstate request-sequencing refs (Batch 5A-3, Finding 2)", () => {
+  beforeEach(resetUrl);
+
+  it("two consecutive popstate events with no render in between each compute search-relevant-change against up-to-date state, not stale pre-navigation state", async () => {
+    await renderClient();
+    const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+    spy.mockClear();
+
+    // First popstate: query "" -> "Alpha" (search-relevant, dispatches a search).
+    window.history.pushState(null, "", "/investor-search?q=Alpha");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    // Second popstate immediately after, with no await/act() in between — simulates two
+    // rapid Back/Forward presses before React has committed any render/effect from the first.
+    // It reverts the query back to "" — a genuine, search-relevant change AWAY from "Alpha" —
+    // which must dispatch its own search rather than being skipped because it was compared
+    // against a stale pre-first-popstate snapshot (query "") that would make it look like a no-op.
+    window.history.pushState(null, "", "/investor-search");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect((screen.getByLabelText("Describe what you're looking for") as HTMLInputElement).value).toBe(""));
+
+    spy.mockRestore();
+  });
+
+  it("the first-dispatched popstate's request resolving after the second's never overrides the second's outcome", async () => {
+    await renderClient();
+    const responseAlpha = await runInvestorSearch({ query: "Alpha" });
+    const responseBeta = await runInvestorSearch({ query: "Beta" });
+
+    const deferredAlpha = createDeferred<InvestorSearchResponse>();
+    const deferredBeta = createDeferred<InvestorSearchResponse>();
+    const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+    spy.mockClear();
+    spy.mockImplementationOnce(() => deferredAlpha.promise).mockImplementationOnce(() => deferredBeta.promise);
+
+    window.history.pushState(null, "", "/investor-search?q=Alpha");
+    window.dispatchEvent(new PopStateEvent("popstate")); // dispatched first (older)
+
+    window.history.pushState(null, "", "/investor-search?q=Beta");
+    window.dispatchEvent(new PopStateEvent("popstate")); // dispatched second (newer), no render in between
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    deferredBeta.resolve(responseBeta); // newer resolves first
+    await waitFor(() => expect((screen.getByLabelText("Describe what you're looking for") as HTMLInputElement).value).toBe("Beta"));
+
+    deferredAlpha.resolve(responseAlpha); // older resolves last — must never apply
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect((screen.getByLabelText("Describe what you're looking for") as HTMLInputElement).value).toBe("Beta");
+    expect(screen.getByText(`${responseBeta.results.length} properties found`)).toBeInTheDocument();
+
+    spy.mockRestore();
+  });
+
+  it("a popstate that only changes qv or view never triggers a search", async () => {
+    await renderClient();
+    const spy = vi.spyOn(searchActionModule, "runInvestorSearch");
+    spy.mockClear();
+
+    window.history.pushState(null, "", "/investor-search?view=list");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true"));
+
+    window.history.pushState(null, "", "/investor-search?view=list&qv=prop-maple-514");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByRole("dialog", { name: /514 Maple Street/ });
+
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("after a rapid double popstate, the sort control, the URL, and the displayed order all agree with the final restored sort", async () => {
+    await renderClient();
+
+    window.history.pushState(null, "", "/investor-search?sort=cap_rate");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    window.history.pushState(null, "", "/investor-search?sort=price");
+    window.dispatchEvent(new PopStateEvent("popstate")); // no render in between
+
+    await waitFor(() => expect((screen.getByLabelText("Sort by") as HTMLSelectElement).value).toBe("price"));
+    expect(new URLSearchParams(window.location.search).get("sort")).toBe("price");
+    await waitFor(() => {
+      const firstHeading = screen.getAllByRole("heading", { level: 3 })[0];
+      expect(firstHeading).toHaveTextContent("9 Magnolia Court"); // price-ascending: cheapest first
+    });
   });
 });

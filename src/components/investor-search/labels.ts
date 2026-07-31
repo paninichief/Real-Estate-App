@@ -3,6 +3,7 @@ import type { InvestorSearchSort, MatchScoreStatus } from "@/types/investor-sear
 import type { OccupancyStatus, PropertyType } from "@/types/property";
 import type { ComparableSalesConfidenceStatus } from "@/types/comparable-sale";
 import type { ScoreStatus, ScoringCategory } from "@/types/scoring";
+import type { FinancialMetricProvenance } from "@/lib/investor-analysis/calculate-investor-financials";
 
 /**
  * UI-only display labels for the investor-search page (Milestone 4 Part 2
@@ -93,3 +94,20 @@ export const COMPS_STATUS_LABELS: Record<ComparableSalesConfidenceStatus, string
   low_confidence: "Low confidence",
   insufficient_data: "Insufficient data",
 };
+
+/**
+ * Batch 5A-1b (Finding 5: estimate-based financial disclosures). The five
+ * compact display categories for a calculated financial metric's rolled-up
+ * provenance — "Not available" isn't a `FinancialMetricProvenance` value
+ * (a metric that's missing a required input is already `"unavailable"`
+ * before it ever reaches this label map); it's listed here only so this map
+ * stays visually adjacent to, and easy to cross-check against, the other
+ * four.
+ */
+export const FINANCIAL_METRIC_PROVENANCE_LABELS: Record<FinancialMetricProvenance, string> = {
+  source_supported: "Source-supported",
+  user_input: "User inputs",
+  estimated: "Estimated",
+  estimate_based: "Estimate-based",
+};
+export const FINANCIAL_METRIC_NOT_AVAILABLE_LABEL = "Not available";

@@ -308,6 +308,119 @@ describe("calculateInvestorFinancials — Milestone 4 Part 2 Batch 1A (section B
   });
 });
 
+describe("calculateInvestorFinancials — financial metric provenance rollup (Batch 5A-1b, Finding 5)", () => {
+  function fullyCalculableProfile(overrides: Partial<PropertyInvestmentProfile> = {}): PropertyInvestmentProfile {
+    // hoa/utilities must be non-null (unlike buildProfile()'s own not_available
+    // defaults) for every metric under test to actually reach "calculated" —
+    // otherwise its provenance can never be observed at all.
+    return buildProfile({ hoaMonthly: value(0, "mock_estimate"), utilitiesMonthly: value(0, "mock_estimate"), ...overrides });
+  }
+
+  it("rolls up to 'user_input' when every contributing profile field is user-edited (the best reachable tier — no InvestorInputStatus is ever 'source_supported')", () => {
+    const profile = fullyCalculableProfile({
+      expectedMonthlyRent: value(1500, "user_input"),
+      vacancyRatePercent: value(5, "user_input"),
+      propertyTaxesMonthly: value(180, "user_input"),
+      insuranceMonthly: value(90, "user_input"),
+      hoaMonthly: value(0, "user_input"),
+      maintenanceReserveMonthly: value(150, "user_input"),
+      managementFeePercent: value(8, "user_input"),
+      utilitiesMonthly: value(0, "user_input"),
+      financingAssumptions: {
+        downPaymentPercent: value(20, "user_input"),
+        interestRatePercent: value(6.75, "user_input"),
+        loanTermYears: value(30, "user_input"),
+      },
+    });
+    const results = calculateInvestorFinancials(buildProperty(), profile); // property.price stays "confirmed" — the better tier, must never drag the worse profile tier up
+
+    expect(results.monthlyCashFlow).toMatchObject({ status: "calculated", provenance: "user_input" });
+    expect(results.capRate).toMatchObject({ status: "calculated", provenance: "user_input" });
+    expect(results.cashOnCashReturn).toMatchObject({ status: "calculated", provenance: "user_input" });
+  });
+
+  it("rolls up to 'estimated' when every contributing profile field is an 'estimated' status", () => {
+    const profile = fullyCalculableProfile({
+      expectedMonthlyRent: value(1500, "estimated"),
+      vacancyRatePercent: value(5, "estimated"),
+      propertyTaxesMonthly: value(180, "estimated"),
+      insuranceMonthly: value(90, "estimated"),
+      hoaMonthly: value(0, "estimated"),
+      maintenanceReserveMonthly: value(150, "estimated"),
+      managementFeePercent: value(8, "estimated"),
+      utilitiesMonthly: value(0, "estimated"),
+      financingAssumptions: {
+        downPaymentPercent: value(20, "estimated"),
+        interestRatePercent: value(6.75, "estimated"),
+        loanTermYears: value(30, "estimated"),
+      },
+    });
+    const results = calculateInvestorFinancials(buildProperty(), profile);
+
+    expect(results.monthlyCashFlow).toMatchObject({ status: "calculated", provenance: "estimated" });
+    expect(results.capRate).toMatchObject({ status: "calculated", provenance: "estimated" });
+  });
+
+  it("rolls up to 'estimate_based' when every contributing profile field is mock_estimate/default_assumption (Milestone 4's realistic default mix)", async () => {
+    const results = await (async () => {
+      const property = await getMockPropertyDataProvider().getById("prop-oak-812");
+      const profile = getMockInvestmentProfile("prop-oak-812");
+      if (!property || !profile) throw new Error("missing fixture/profile");
+      return calculateInvestorFinancials(property, profile);
+    })();
+
+    expect(results.monthlyCashFlow).toMatchObject({ status: "calculated", provenance: "estimate_based" });
+    expect(results.capRate).toMatchObject({ status: "calculated", provenance: "estimate_based" });
+    expect(results.cashOnCashReturn).toMatchObject({ status: "calculated", provenance: "estimate_based" });
+  });
+
+  it("a confirmed property fact mixed with a mock_estimate profile field rolls up to 'estimate_based' (worst wins), never 'source_supported'", () => {
+    // property.price is "confirmed" (the best possible tier) — every profile
+    // field is "mock_estimate" (the worst reachable tier). The rollup must
+    // reflect the WEAKEST contributing input, never let the best-tier fact
+    // pull the result up.
+    const profile = fullyCalculableProfile(); // buildProfile()'s own defaults are mock_estimate/default_assumption throughout
+    const results = calculateInvestorFinancials(buildProperty(), profile);
+
+    expect(results.capRate.status).toBe("calculated");
+    if (results.capRate.status === "calculated") {
+      expect(results.capRate.provenance).toBe("estimate_based");
+      expect(results.capRate.provenance).not.toBe("source_supported");
+    }
+  });
+
+  it("mixing one weaker field into an otherwise-'estimated' set drags the whole rollup down to 'estimate_based' (worst wins, not an average)", () => {
+    const profile = fullyCalculableProfile({
+      expectedMonthlyRent: value(1500, "estimated"),
+      vacancyRatePercent: value(5, "estimated"),
+      propertyTaxesMonthly: value(180, "mock_estimate"), // the one weaker field
+      insuranceMonthly: value(90, "estimated"),
+      hoaMonthly: value(0, "estimated"),
+      maintenanceReserveMonthly: value(150, "estimated"),
+      managementFeePercent: value(8, "estimated"),
+      utilitiesMonthly: value(0, "estimated"),
+      financingAssumptions: {
+        downPaymentPercent: value(20, "estimated"),
+        interestRatePercent: value(6.75, "estimated"),
+        loanTermYears: value(30, "estimated"),
+      },
+    });
+    const results = calculateInvestorFinancials(buildProperty(), profile);
+
+    expect(results.capRate).toMatchObject({ status: "calculated", provenance: "estimate_based" });
+  });
+
+  it("never attaches a provenance value on an 'unavailable' metric result", () => {
+    const property = buildProperty();
+    const profile = buildProfile({ expectedMonthlyRent: value<number>(null, "insufficient_data") });
+
+    const results = calculateInvestorFinancials(property, profile);
+
+    expect(results.monthlyCashFlow.status).toBe("unavailable");
+    expect(results.monthlyCashFlow).not.toHaveProperty("provenance");
+  });
+});
+
 describe("calculateInvestorFinancials — no duplicated calculation logic", () => {
   it("pricePerSquareFoot is unavailable, not fabricated, when square footage is unknown", () => {
     const property = buildProperty({ squareFootage: null });

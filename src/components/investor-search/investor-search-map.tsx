@@ -18,6 +18,8 @@ const FALLBACK_ZOOM = 11;
 const SINGLE_RESULT_ZOOM = 12.5;
 const FIT_BOUNDS_PADDING = 56;
 const FIT_BOUNDS_MAX_ZOOM = 14;
+/** Batch 5A-1b (Finding 6): if the initial style hasn't finished loading within this window, that alone is fatal — unconditional, no requirement that a MapLibre `"error"` event was also observed (a silent hang, e.g. a stalled DNS lookup, never fires one on its own). */
+const STYLE_LOAD_TIMEOUT_MS = 15_000;
 
 const MARKER_BASE_CLASSES =
   "flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-navy-900 shadow-md focus:outline-none focus:ring-2 focus:ring-gold-500 dark:bg-gold-500 dark:border-navy-950";
@@ -33,7 +35,8 @@ function markerAccessibleLabel(result: InvestorSearchResult): string {
 export interface InvestorSearchMapProps {
   results: InvestorSearchResult[];
   selectedPropertyId: string | undefined;
-  onSelectProperty: (propertyId: string) => void;
+  /** The optional trigger element (Batch 5A-1a) lets the caller restore focus to the exact marker button that was clicked, mirroring `ResultCard`'s `onOpenQuickView`. */
+  onSelectProperty: (propertyId: string, triggerElement?: HTMLElement) => void;
 }
 
 /**
@@ -59,6 +62,16 @@ export function InvestorSearchMap({ results, selectedPropertyId, onSelectPropert
 
   const [failed, setFailed] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  // Batch 5A-1b (Finding 6): a recoverable tile/source/sprite/glyph error
+  // after a successful load — distinct from `failed`, never replaces or
+  // blocks the still-fully-functional map, and self-clears on "idle".
+  const [hasRecoverableIssue, setHasRecoverableIssue] = useState(false);
+  // Closure-safe internal flag for the "error"/timeout handlers below (both
+  // registered once, in the mount effect) to know whether the map has ever
+  // successfully loaded — the `mapReady` STATE variable can't be read there
+  // directly without going stale, since those handlers close over whatever
+  // `mapReady` was at effect-registration time, not its later value.
+  const mapLoadedRef = useRef(false);
 
   const coordinateResults = results.filter(hasMapCoordinates);
   const missingCoordinateCount = results.length - coordinateResults.length;
@@ -71,10 +84,24 @@ export function InvestorSearchMap({ results, selectedPropertyId, onSelectPropert
     .join(",");
 
   // Mount the map exactly once. Cleans up every marker and the map instance
-  // itself on unmount.
+  // itself on unmount — AND, as of Batch 5A-1b (Finding 6), immediately on
+  // any fatal failure too, not only on unmount, so a broken instance never
+  // lingers mounted/consuming resources until the user happens to navigate
+  // away.
+  //
+  // Batch 5A-3 (Finding 4, revised): a single lifecycle flag, `inactive`, is
+  // the PRIMARY defense against a callback firing after cleanup — not
+  // `map.off()`/`removeEventListener()` alone. An event callback can already
+  // be queued (e.g. by the browser's event loop) before cleanup runs;
+  // removing a listener cannot retroactively cancel an invocation already in
+  // flight. Every callback below checks `inactive` first, so an
+  // already-queued call is always a no-op regardless of listener-removal
+  // timing.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+
+    let inactive = false;
 
     let map: maplibregl.Map;
     try {
@@ -89,26 +116,97 @@ export function InvestorSearchMap({ results, selectedPropertyId, onSelectPropert
     } catch {
       // Deferred, not called synchronously in the effect body — this
       // project's lint config flags direct setState calls there
-      // (react-hooks/set-state-in-effect), same as the "error"/"load"
-      // listeners below (their callbacks aren't synchronous effect-body
-      // code either).
-      queueMicrotask(() => setFailed(true));
-      return;
+      // (react-hooks/set-state-in-effect).
+      queueMicrotask(() => {
+        if (inactive) return; // unmounted before this microtask ran
+        setFailed(true);
+      });
+      return () => {
+        inactive = true; // nothing else to tear down — no map instance was ever created
+      };
     }
 
     mapRef.current = map;
-    map.on("error", () => setFailed(true));
-    map.on("load", () => setMapReady(true));
+    mapLoadedRef.current = false;
+    const canvas = map.getCanvas();
+
+    // Fatal: the initial style never finished loading within the timeout,
+    // unconditionally — no requirement that an "error" event was also seen
+    // (see STYLE_LOAD_TIMEOUT_MS's own comment). Cleared the instant "load"
+    // fires successfully, so a normal, healthy load is entirely unaffected.
+    const styleLoadTimeout = setTimeout(() => {
+      if (inactive) return;
+      if (!mapLoadedRef.current) handleFatal();
+    }, STYLE_LOAD_TIMEOUT_MS);
+
+    function handleLoad() {
+      if (inactive) return;
+      mapLoadedRef.current = true;
+      clearTimeout(styleLoadTimeout);
+      setMapReady(true);
+    }
+
+    // Fatal vs. recoverable split: an "error" before the map has ever
+    // successfully loaded once means the style itself likely failed —
+    // fatal, same as the timeout path. An "error" AFTER a successful load
+    // (a tile, source, sprite, or glyph request failing) never takes the
+    // map down — the map is left exactly as-is, with only a quiet,
+    // self-clearing note. Recoverable errors never touch `inactive`.
+    function handleError() {
+      if (inactive) return;
+      if (!mapLoadedRef.current) {
+        handleFatal();
+      } else {
+        setHasRecoverableIssue(true);
+      }
+    }
+
+    // Clears the recoverable note once the map has genuinely caught back up
+    // (no pending tile/style/source requests) — no manual dismissal needed.
+    function handleIdle() {
+      if (inactive) return;
+      setHasRecoverableIssue(false);
+    }
+
+    /** Steps shared verbatim by both the fatal path and unmount — the ONLY place teardown logic lives, so it can never drift between the two callers. */
+    function teardown() {
+      map.off("load", handleLoad);
+      map.off("error", handleError);
+      map.off("idle", handleIdle);
+      canvas.removeEventListener("webglcontextlost", handleFatal);
+      clearTimeout(styleLoadTimeout);
+      markersRef.current.forEach((marker) => marker.remove());
+      markersRef.current.clear();
+      map.remove(); // only ever reached once — gated by `inactive` at both call sites
+      mapRef.current = null;
+    }
+
+    function handleFatal() {
+      if (inactive) return;
+      setFailed(true);
+      inactive = true;
+      teardown();
+    }
+
+    map.on("load", handleLoad);
+    map.on("error", handleError);
+    map.on("idle", handleIdle);
+
+    // WebGL context loss is always fatal, immediately, regardless of
+    // whether the map already loaded successfully — detected via the
+    // canvas's own native DOM event, the standard WebGL signal (a more
+    // stable contract to depend on than pattern-matching MapLibre's own
+    // "error" event payload for this one specific cause).
+    canvas.addEventListener("webglcontextlost", handleFatal);
+
     // Basic zoom controls (no compass needed) — never a geolocate control,
     // this never requests the user's location or geolocation permission.
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 
-    const markers = markersRef.current;
     return () => {
-      markers.forEach((marker) => marker.remove());
-      markers.clear();
-      map.remove();
-      mapRef.current = null;
+      if (inactive) return; // already torn down via a fatal transition — do nothing twice
+      inactive = true; // React unmount also marks inactive true...
+      teardown(); // ...and runs the exact same idempotent cleanup — never calls setFailed (no component left to show the fallback to)
     };
   }, []);
 
@@ -140,7 +238,7 @@ export function InvestorSearchMap({ results, selectedPropertyId, onSelectPropert
       el.setAttribute("aria-pressed", id === selectedPropertyId ? "true" : "false");
       el.addEventListener("click", (event) => {
         event.stopPropagation();
-        onSelectPropertyRef.current(id);
+        onSelectPropertyRef.current(id, el);
       });
 
       const marker = new maplibregl.Marker({ element: el }).setLngLat(coordinates).addTo(map);
@@ -194,25 +292,34 @@ export function InvestorSearchMap({ results, selectedPropertyId, onSelectPropert
         </p>
       )}
 
-      {failed && (
-        <p role="alert" className="rounded-md border border-gold-500 bg-surface-muted px-4 py-3 text-sm text-navy-900 dark:text-white">
-          The map could not be loaded.
-        </p>
-      )}
-
-      {!failed && missingCoordinateCount > 0 && (
+      {/* Batch 5A-1b (Finding 6): a recoverable issue never covers or blocks the still-usable map below it — only fatal failures replace the map outright. */}
+      {hasRecoverableIssue && !failed && (
         <p role="status" className="text-xs text-ink-600 dark:text-ink-400">
-          {missingCoordinateCount} of {results.length} {results.length === 1 ? "property doesn't" : "properties don't"} have
-          map location data and {missingCoordinateCount === 1 ? "isn't" : "aren't"} shown on the map — switch to Grid or List to
-          see every result.
+          Having trouble loading some map details — the map is still usable.
         </p>
       )}
 
-      <div
-        ref={containerRef}
-        aria-label="Investor Search results map"
-        className="h-[520px] w-full rounded-md border border-border-subtle"
-      />
+      {failed ? (
+        <p role="alert" className="rounded-md border border-gold-500 bg-surface-muted px-4 py-3 text-sm text-navy-900 dark:text-white">
+          The map could not be loaded. Use Grid or List view to continue.
+        </p>
+      ) : (
+        <>
+          {missingCoordinateCount > 0 && (
+            <p role="status" className="text-xs text-ink-600 dark:text-ink-400">
+              {missingCoordinateCount} of {results.length} {results.length === 1 ? "property doesn't" : "properties don't"} have
+              map location data and {missingCoordinateCount === 1 ? "isn't" : "aren't"} shown on the map — switch to Grid or List
+              to see every result.
+            </p>
+          )}
+
+          <div
+            ref={containerRef}
+            aria-label="Investor Search results map"
+            className="h-[520px] w-full rounded-md border border-border-subtle"
+          />
+        </>
+      )}
     </div>
   );
 }

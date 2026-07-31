@@ -1,5 +1,5 @@
 import type { PropertyScoreReport, ScoringCategory } from "@/types/scoring";
-import type { CriterionEvaluation, InvestorSearchCriteria, MatchScoreStatus, SearchMatchReason } from "@/types/investor-search";
+import type { CriterionEvaluation, EmphasisSignal, InvestorSearchCriteria, MatchScoreStatus, SearchMatchReason } from "@/types/investor-search";
 
 /**
  * Deterministic match scoring (IMPLEMENTATION_PLAN.md Milestone 4 Part 2
@@ -51,13 +51,8 @@ const STRONG_CATEGORY_THRESHOLD = 70;
 const LOW_CONFIDENCE_THRESHOLD = 0.5;
 const MAX_MATCH_REASONS = 3;
 
-/**
- * Maps search intent to the Part 1 scoring category it corresponds to, for
- * ranking purposes. WEBSITE_SPEC.md section 10.7: when no goal is selected
- * at all, default to "balanced_deal_quality" (Best Balanced Deal) — never an
- * arbitrary or empty preference set.
- */
-export function deriveEmphasizedCategories(criteria: InvestorSearchCriteria): ScoringCategory[] {
+/** The raw per-flag → category mapping, shared by `deriveEmphasizedCategories` (adds the empty-set fallback) and `deriveWrittenOrFilterCategories` (Batch 5A-2, does not). */
+function categoriesFromCriteriaFlags(criteria: InvestorSearchCriteria): Set<ScoringCategory> {
   const categories = new Set<ScoringCategory>();
 
   if (criteria.lowerRisk) categories.add("risk");
@@ -74,11 +69,38 @@ export function deriveEmphasizedCategories(criteria: InvestorSearchCriteria): Sc
     categories.add("cash_flow");
   }
 
+  return categories;
+}
+
+/**
+ * Maps search intent to the Part 1 scoring category it corresponds to, for
+ * ranking purposes. WEBSITE_SPEC.md section 10.7: when no goal is selected
+ * at all, default to "balanced_deal_quality" (Best Balanced Deal) — never an
+ * arbitrary or empty preference set. Kept exactly as-is (Batch 5A-2 does not
+ * change this function's behavior or signature) — still used to populate
+ * `InvestorSearchResponse.emphasizedCategories`, the flat, source-agnostic
+ * transparency field, preserved unchanged for backward compatibility.
+ */
+export function deriveEmphasizedCategories(criteria: InvestorSearchCriteria): ScoringCategory[] {
+  const categories = categoriesFromCriteriaFlags(criteria);
+
   if (categories.size === 0) {
     categories.add("balanced_deal_quality");
   }
 
   return [...categories];
+}
+
+/**
+ * Batch 5A-2 (Finding 2: written-query ranking priority). The same per-flag
+ * mapping `deriveEmphasizedCategories` uses, minus its `balanced_deal_quality`
+ * empty-set fallback — used to isolate JUST the categories the written
+ * query and/or explicit filter-panel overrides emphasize (call this against
+ * criteria from BEFORE `applyStrategy` merges in the selected strategy's own
+ * gap-filled defaults, never the fully-merged criteria).
+ */
+export function deriveWrittenOrFilterCategories(criteria: InvestorSearchCriteria): ScoringCategory[] {
+  return [...categoriesFromCriteriaFlags(criteria)];
 }
 
 export interface MatchScoreResult {
@@ -133,6 +155,119 @@ export function computeMatchScore(scoreReport: PropertyScoreReport, emphasizedCa
   // Step 5: matchScoreConfidence — incompleteness (evidenceCoverage) AND uncertainty (averageSignalConfidence) both reduce this.
   const matchScoreConfidence = matchScoreEvidenceCoverage * averageSignalConfidence;
   // Step 6: matchScore — a thin, low-confidence signal is pulled down toward an honest number, never left at face value.
+  const matchScore = Math.round(Math.max(0, Math.min(100, rawQuality * matchScoreConfidence)));
+  const matchScoreStatus: MatchScoreStatus = matchScoreConfidence < LOW_CONFIDENCE_THRESHOLD ? "low_confidence" : "scored";
+
+  return { matchScore, matchScoreStatus, matchScoreConfidence, matchScoreEvidenceCoverage };
+}
+
+/**
+ * Batch 5A-2 (Finding 2: written-query ranking priority). Approved exact
+ * weighting: overall investor score 0.4 (unchanged), written query +
+ * explicit filter preferences 0.45, selected strategy 0.15 — but ONLY when
+ * BOTH tiers actually supply a category. When only one tier supplies
+ * anything (the common "just type a query" or "just click a strategy chip"
+ * flows), that tier keeps the full legacy 0.6 pool — numerically identical
+ * to `computeMatchScore`'s own existing single-source behavior, zero
+ * regression. Falls back to `balanced_deal_quality` at 0.6 when neither tier
+ * supplies anything, exactly like `deriveEmphasizedCategories` does.
+ */
+const WRITTEN_TIER_WEIGHT = 0.45;
+const STRATEGY_TIER_WEIGHT = 0.15;
+
+export interface TieredEmphasisInput {
+  /** Categories emphasized by the written query and/or explicit filter-panel overrides — see `deriveWrittenOrFilterCategories`. */
+  writtenOrFilterCategories: ScoringCategory[];
+  /** The single category the selected strategy emphasizes (`STRATEGY_DEFINITIONS[strategy].emphasizedCategory`), or `null` when no strategy is selected or the selected strategy has none (Section 8). */
+  strategyCategory: ScoringCategory | null;
+}
+
+/**
+ * Builds the full weighted-source signal list once per search (it depends
+ * only on criteria/strategy, never on any individual property's score
+ * report) — both the response-level transparency field
+ * (`InvestorSearchResponse.emphasisSignals`) and the per-property match-score
+ * input (`computeTieredMatchScore`) are built from this same list, so they
+ * can never drift apart. When the strategy's category is also one of the
+ * written/filter categories, both contributing entries are kept (not merged
+ * into one) — `computeTieredMatchScore` combines their weights internally
+ * for the actual score math, but keeping them separate here shows exactly
+ * where each contribution came from.
+ */
+export function buildEmphasisSignals(input: TieredEmphasisInput): EmphasisSignal[] {
+  const { writtenOrFilterCategories, strategyCategory } = input;
+  const signals: EmphasisSignal[] = [{ category: null, source: "overall", weight: OVERALL_SIGNAL_WEIGHT }];
+  const bothTiersSupply = writtenOrFilterCategories.length > 0 && strategyCategory !== null;
+
+  if (!bothTiersSupply) {
+    const onlyStrategySupplies = writtenOrFilterCategories.length === 0 && strategyCategory !== null;
+    const categories = writtenOrFilterCategories.length > 0
+      ? writtenOrFilterCategories
+      : onlyStrategySupplies
+        ? [strategyCategory]
+        : (["balanced_deal_quality"] as ScoringCategory[]);
+    const source: EmphasisSignal["source"] = onlyStrategySupplies ? "strategy" : "written_or_filter";
+    const share = EMPHASIS_SIGNAL_WEIGHT / categories.length;
+    for (const category of categories) signals.push({ category, source, weight: share });
+    return signals;
+  }
+
+  const writtenShare = WRITTEN_TIER_WEIGHT / writtenOrFilterCategories.length;
+  for (const category of writtenOrFilterCategories) {
+    signals.push({ category, source: "written_or_filter", weight: writtenShare });
+  }
+  signals.push({ category: strategyCategory, source: "strategy", weight: STRATEGY_TIER_WEIGHT });
+
+  return signals;
+}
+
+/**
+ * Per-property match score using an already-built `EmphasisSignal[]` (see
+ * `buildEmphasisSignals`) instead of an even-split flat category list.
+ * Deliberately a separate function from `computeMatchScore` — rather than
+ * changing that function's existing signature (and risking its own
+ * exhaustive existing test suite), the tiered formula is implemented
+ * independently here, sharing the same confidence-aware math (steps
+ * documented in this file's own top comment) applied to differently-shaped
+ * input weights.
+ */
+export function computeTieredMatchScore(scoreReport: PropertyScoreReport, signals: EmphasisSignal[]): MatchScoreResult {
+  // Combine every signal naming the SAME category (e.g. written query and
+  // strategy both naming "risk") into one weight before building the actual
+  // per-signal score/confidence list — full agreement compounds into the
+  // strongest possible single signal, never double-counted as two.
+  let overallWeight = 0;
+  const categoryWeights = new Map<ScoringCategory, number>();
+  for (const signal of signals) {
+    if (signal.category === null) {
+      overallWeight += signal.weight;
+    } else {
+      categoryWeights.set(signal.category, (categoryWeights.get(signal.category) ?? 0) + signal.weight);
+    }
+  }
+
+  const intended: IntendedSignal[] = [
+    { weight: overallWeight, score: scoreReport.overall.score, confidence: scoreReport.overall.confidence },
+    ...[...categoryWeights.entries()].map(([category, weight]): IntendedSignal => {
+      const found = scoreReport.categories.find((c) => c.category === category);
+      return { weight, score: found?.score ?? null, confidence: found?.confidence ?? null };
+    }),
+  ];
+
+  const matchScoreEvidenceCoverage = intended.reduce((sum, s) => sum + (s.score !== null ? s.weight : 0), 0);
+
+  const available = intended.filter(
+    (s): s is { weight: number; score: number; confidence: number } => s.score !== null && s.confidence !== null,
+  );
+
+  if (available.length === 0) {
+    return { matchScore: null, matchScoreStatus: "insufficient_data", matchScoreConfidence: null, matchScoreEvidenceCoverage };
+  }
+
+  const availableWeight = available.reduce((sum, s) => sum + s.weight, 0);
+  const rawQuality = available.reduce((sum, s) => sum + s.weight * s.score, 0) / availableWeight;
+  const averageSignalConfidence = available.reduce((sum, s) => sum + s.weight * s.confidence, 0) / availableWeight;
+  const matchScoreConfidence = matchScoreEvidenceCoverage * averageSignalConfidence;
   const matchScore = Math.round(Math.max(0, Math.min(100, rawQuality * matchScoreConfidence)));
   const matchScoreStatus: MatchScoreStatus = matchScoreConfidence < LOW_CONFIDENCE_THRESHOLD ? "low_confidence" : "scored";
 

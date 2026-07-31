@@ -59,6 +59,16 @@ export interface SearchUrlState {
   strategy: InvestorSearchStrategy | undefined;
   sort: InvestorSearchSort;
   view: InvestorSearchViewMode;
+  /**
+   * Batch 5A-2 (Finding 4: responsive default view). True only when this
+   * specific URL named a valid `view` value explicitly — `parseSearchUrlState`
+   * collapses both "absent" and "invalid" into the same `view: "grid"`
+   * default with no way to tell them apart from "the user explicitly chose
+   * Grid," so this flag is what lets the responsive-default resolver (in
+   * `investor-search-client.tsx`) distinguish "no opinion, resolve
+   * responsively" from "an explicit value that must always win."
+   */
+  viewExplicit: boolean;
   filters: FilterFormState;
   /** The property id Quick View should show, or undefined when closed. Not yet validated against any actual result set — see `resolveQuickViewPropertyId`. */
   quickViewPropertyId: string | undefined;
@@ -69,6 +79,7 @@ export const DEFAULT_SEARCH_URL_STATE: SearchUrlState = {
   strategy: undefined,
   sort: "best_match",
   view: "grid",
+  viewExplicit: false,
   filters: EMPTY_FILTERS,
   quickViewPropertyId: undefined,
 };
@@ -88,7 +99,8 @@ export function parseSearchUrlState(params: URLSearchParams): SearchUrlState {
   const sort = sortRaw && VALID_SORTS.has(sortRaw) ? (sortRaw as InvestorSearchSort) : DEFAULT_SEARCH_URL_STATE.sort;
 
   const viewRaw = params.get(PARAM.view);
-  const view = viewRaw && VALID_VIEW_MODES.has(viewRaw) ? (viewRaw as InvestorSearchViewMode) : DEFAULT_SEARCH_URL_STATE.view;
+  const viewExplicit = viewRaw !== null && VALID_VIEW_MODES.has(viewRaw);
+  const view = viewExplicit ? (viewRaw as InvestorSearchViewMode) : DEFAULT_SEARCH_URL_STATE.view;
 
   const propertyTypeRaw = params.get(PARAM.propertyType);
   const propertyType: FilterFormState["propertyType"] =
@@ -117,6 +129,7 @@ export function parseSearchUrlState(params: URLSearchParams): SearchUrlState {
     strategy,
     sort,
     view,
+    viewExplicit,
     filters,
     quickViewPropertyId: params.get(PARAM.quickView) ?? undefined,
   };
@@ -129,7 +142,13 @@ export function buildSearchUrlParams(state: SearchUrlState): URLSearchParams {
   if (state.query.trim() !== "") params.set(PARAM.query, state.query);
   if (state.strategy) params.set(PARAM.strategy, state.strategy);
   if (state.sort !== DEFAULT_SEARCH_URL_STATE.sort) params.set(PARAM.sort, state.sort);
-  if (state.view !== DEFAULT_SEARCH_URL_STATE.view) params.set(PARAM.view, state.view);
+  // Batch 5A-3 (Finding 1): written whenever this view was an explicit
+  // choice (including an explicit "grid", which is otherwise indistinguishable
+  // from the untouched default) and withheld whenever it's a viewport-driven
+  // responsive resolution — not `state.view !== DEFAULT_SEARCH_URL_STATE.view`,
+  // which conflated the two and both wrote a responsively-resolved Split to
+  // the URL on the next unrelated sync AND silently dropped an explicit Grid.
+  if (state.viewExplicit) params.set(PARAM.view, state.view);
 
   const f = state.filters;
   if (f.minPrice !== "") params.set(PARAM.minPrice, f.minPrice);

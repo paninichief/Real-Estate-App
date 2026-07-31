@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildMatchReasons, computeMatchScore, deriveEmphasizedCategories } from "@/lib/investor-search/match-score";
+import {
+  buildMatchReasons,
+  computeMatchScore,
+  deriveEmphasizedCategories,
+  deriveWrittenOrFilterCategories,
+  buildEmphasisSignals,
+  computeTieredMatchScore,
+  type TieredEmphasisInput,
+} from "@/lib/investor-search/match-score";
 import type { InvestorSearchCriteria } from "@/types/investor-search";
 import type { PropertyScoreReport } from "@/types/scoring";
 import { buildPropertyContext } from "./test-helpers";
@@ -210,6 +218,102 @@ describe("computeMatchScore — Batch 1A section D confidence-aware formula", ()
       expect(result.matchScoreConfidence!).toBeGreaterThanOrEqual(0);
       expect(result.matchScoreConfidence!).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe("deriveWrittenOrFilterCategories — Batch 5A-2 (Finding 2)", () => {
+  it("maps the same preferences as deriveEmphasizedCategories, minus the balanced_deal_quality empty-set fallback", () => {
+    expect(deriveWrittenOrFilterCategories(baseCriteria({ lowerRisk: true }))).toEqual(["risk"]);
+    expect(deriveWrittenOrFilterCategories(baseCriteria())).toEqual([]); // no fallback — the caller decides what an empty written tier means
+  });
+});
+
+describe("buildEmphasisSignals / computeTieredMatchScore — Batch 5A-2 (Finding 2: written-query ranking priority)", () => {
+  it("REQUIRED EXAMPLE: written 'lower risk' + selected strategy Appreciation — written (0.45) dominates strategy (0.15), different categories", () => {
+    const signals = buildEmphasisSignals({ writtenOrFilterCategories: ["risk"], strategyCategory: "appreciation" });
+    expect(signals).toEqual(
+      expect.arrayContaining([
+        { category: null, source: "overall", weight: 0.4 },
+        { category: "risk", source: "written_or_filter", weight: 0.45 },
+        { category: "appreciation", source: "strategy", weight: 0.15 },
+      ]),
+    );
+    expect(signals).toHaveLength(3);
+
+    const report = makeReport({
+      overall: makeOverall(80, "scored", 1),
+      categories: [makeCategory("risk", 100, "scored", 1), makeCategory("appreciation", 0, "scored", 1)],
+    });
+    const result = computeTieredMatchScore(report, signals);
+    // rawQuality = 0.4*80 + 0.45*100 + 0.15*0 = 32 + 45 + 0 = 77 — risk (written) visibly outweighs appreciation (strategy).
+    expect(result.matchScore).toBe(77);
+    expect(result.matchScoreEvidenceCoverage).toBeCloseTo(1, 10);
+  });
+
+  it("same category, both tiers present: combines to the full legacy 0.6 weight, never double-counted as two separate signals in the math", () => {
+    const signals = buildEmphasisSignals({ writtenOrFilterCategories: ["appreciation"], strategyCategory: "appreciation" });
+    expect(signals.filter((s) => s.category === "appreciation")).toHaveLength(2); // transparency list keeps both contributing entries...
+    expect(
+      signals.filter((s) => s.category === "appreciation").reduce((sum, s) => sum + s.weight, 0),
+    ).toBeCloseTo(0.6, 10); // ...but their weights sum to the full pool
+
+    const report = makeReport({
+      overall: makeOverall(80, "scored", 1),
+      categories: [makeCategory("appreciation", 100, "scored", 1)],
+    });
+    const result = computeTieredMatchScore(report, signals);
+    // rawQuality = 0.4*80 + 0.6*100 = 32 + 60 = 92 — identical to a single un-tiered 0.6-weight signal.
+    expect(result.matchScore).toBe(92);
+  });
+
+  it("only one source supplies an emphasis (written-only): gets the full 0.6 pool — numerically identical to computeMatchScore's own single-source behavior", () => {
+    const signals = buildEmphasisSignals({ writtenOrFilterCategories: ["cash_flow"], strategyCategory: null });
+    expect(signals).toEqual([
+      { category: null, source: "overall", weight: 0.4 },
+      { category: "cash_flow", source: "written_or_filter", weight: 0.6 },
+    ]);
+
+    const report = makeReport({ overall: makeOverall(80, "scored", 1), categories: [makeCategory("cash_flow", 60, "scored", 1)] });
+    const tiered = computeTieredMatchScore(report, signals);
+    const legacy = computeMatchScore(report, ["cash_flow"]);
+    expect(tiered).toEqual(legacy);
+  });
+
+  it("only one source supplies an emphasis (strategy-only): also gets the full 0.6 pool, identical to computeMatchScore's single-source behavior", () => {
+    const signals = buildEmphasisSignals({ writtenOrFilterCategories: [], strategyCategory: "risk" });
+    expect(signals).toEqual([
+      { category: null, source: "overall", weight: 0.4 },
+      { category: "risk", source: "strategy", weight: 0.6 },
+    ]);
+
+    const report = makeReport({ overall: makeOverall(70, "scored", 1), categories: [makeCategory("risk", 90, "scored", 1)] });
+    const tiered = computeTieredMatchScore(report, signals);
+    const legacy = computeMatchScore(report, ["risk"]);
+    expect(tiered).toEqual(legacy);
+  });
+
+  it("neither source supplies an emphasis: falls back to balanced_deal_quality at the full 0.6 pool, exactly like deriveEmphasizedCategories's own empty-set default", () => {
+    const signals = buildEmphasisSignals({ writtenOrFilterCategories: [], strategyCategory: null });
+    expect(signals).toEqual([
+      { category: null, source: "overall", weight: 0.4 },
+      { category: "balanced_deal_quality", source: "written_or_filter", weight: 0.6 },
+    ]);
+  });
+
+  it("several written preferences present: the 0.45 written-tier pool splits evenly across them", () => {
+    const signals = buildEmphasisSignals({ writtenOrFilterCategories: ["risk", "cash_flow"], strategyCategory: "appreciation" });
+    const risk = signals.find((s) => s.category === "risk")!;
+    const cashFlow = signals.find((s) => s.category === "cash_flow")!;
+    const appreciation = signals.find((s) => s.category === "appreciation")!;
+    expect(risk.weight).toBeCloseTo(0.225, 10);
+    expect(cashFlow.weight).toBeCloseTo(0.225, 10);
+    expect(appreciation.weight).toBeCloseTo(0.15, 10);
+    expect(risk.weight + cashFlow.weight).toBeCloseTo(0.45, 10);
+  });
+
+  it("is deterministic for the same input", () => {
+    const input: TieredEmphasisInput = { writtenOrFilterCategories: ["risk", "cash_flow"], strategyCategory: "appreciation" };
+    expect(buildEmphasisSignals(input)).toEqual(buildEmphasisSignals(input));
   });
 });
 

@@ -171,6 +171,21 @@ describe("QuickViewPanel — displayed fields", () => {
     expect(link).toHaveAttribute("href", "/property/prop-oak-812");
   });
 
+  it("shows an 'Estimate-based' provenance pill next to a calculated financial metric that relies on mock/default profile inputs (Batch 5A-1b, Finding 5)", async () => {
+    const result = await resultFor("prop-oak-812");
+    expect(result.financials.monthlyCashFlow).toMatchObject({ status: "calculated", provenance: "estimate_based" });
+    render(<QuickViewPanel result={result} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByText("Estimate-based").length).toBeGreaterThan(0);
+  });
+
+  it("shows the one-time financial-estimate disclosure sentence exactly once, not repeated per metric", async () => {
+    const result = await resultFor("prop-oak-812");
+    render(<QuickViewPanel result={result} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByText("Financial metrics may use mock estimates and default assumptions.")).toHaveLength(1);
+  });
+
   it("never claims a Section 8 status anywhere in its content", async () => {
     const response = await runInvestorSearch({ query: "Section 8 in Detroit", asOfDate: ASOF });
     expect(response.results.length).toBeGreaterThan(0);

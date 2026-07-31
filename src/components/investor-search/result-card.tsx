@@ -36,8 +36,8 @@ export function ResultCard({
   result: InvestorSearchResult;
   viewMode: InvestorSearchViewMode;
   photos: PropertyPhoto[];
-  /** Milestone 4 Part 2 Batch 3: opens the Quick View panel for this property. The button below never sits inside the address `<Link>`, so opening Quick View never also triggers card navigation. */
-  onOpenQuickView: (propertyId: string) => void;
+  /** Milestone 4 Part 2 Batch 3: opens the Quick View panel for this property. The button below never sits inside the address `<Link>`, so opening Quick View never also triggers card navigation. The optional trigger element (Batch 5A-1a) lets the caller restore focus to the exact button that was clicked. */
+  onOpenQuickView: (propertyId: string, triggerElement?: HTMLElement) => void;
   /** Milestone 4 Part 2 Batch 4B: true when this property's marker is the selected one in Split view — "keep the selected card visible where practical" also gets a light visual highlight here, connecting the card to its marker. Unused (defaults false) outside Split view. */
   isSelected?: boolean;
 }) {
@@ -91,7 +91,7 @@ export function ResultCard({
               <button
                 type="button"
                 id={`qv-trigger-${property.id}`}
-                onClick={() => onOpenQuickView(property.id)}
+                onClick={(event) => onOpenQuickView(property.id, event.currentTarget)}
                 className="rounded-md border border-border-subtle px-2.5 py-1 text-xs font-semibold text-navy-900 hover:bg-surface-muted focus:outline-none focus:ring-2 focus:ring-gold-500 dark:text-white"
               >
                 Quick view

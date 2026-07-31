@@ -23,12 +23,13 @@ const { mapInstances, markerInstances } = vi.hoisted(() => ({
     fitBounds: ReturnType<typeof vi.fn>;
     addControl: ReturnType<typeof vi.fn>;
     on: ReturnType<typeof vi.fn>;
+    off: ReturnType<typeof vi.fn>;
   }>,
   markerInstances: [] as Array<{
     element: HTMLElement;
     removed: boolean;
     setLngLat: (c: [number, number]) => unknown;
-    addTo: (m: unknown) => unknown;
+    addTo: (m: { container: HTMLElement | null }) => unknown;
     remove: () => void;
     getElement: () => HTMLElement;
   }>,
@@ -37,14 +38,29 @@ const { mapInstances, markerInstances } = vi.hoisted(() => ({
 vi.mock("maplibre-gl", () => {
   class MockMap {
     handlers: Record<string, Array<(e?: { error?: Error }) => void>> = {};
+    // Batch 5A-1a: real MapLibre inserts each Marker's element into the
+    // map's own (real) container, which is why `document.body.contains(...)`
+    // finds it — captured here so `MockMarker.addTo` can faithfully do the
+    // same against the real React-rendered container div.
+    container: HTMLElement | null = null;
+    // Batch 5A-1b (Finding 6): a real, detached <canvas> — genuinely an
+    // EventTarget, matching the real DOM API the production code depends
+    // on for detecting WebGL context loss.
+    canvas: HTMLCanvasElement = document.createElement("canvas");
     remove = vi.fn();
     jumpTo = vi.fn();
     fitBounds = vi.fn();
     addControl = vi.fn();
+    getCanvas = vi.fn(() => this.canvas);
     on = vi.fn((event: string, cb: (e?: { error?: Error }) => void) => {
       (this.handlers[event] ??= []).push(cb);
     });
-    constructor() {
+    // Batch 5A-3 (Finding 4): mirrors the real `Map#off`'s contract.
+    off = vi.fn((event: string, cb: (e?: { error?: Error }) => void) => {
+      this.handlers[event] = (this.handlers[event] ?? []).filter((h) => h !== cb);
+    });
+    constructor(options?: { container?: HTMLElement }) {
+      this.container = options?.container ?? null;
       mapInstances.push(this);
     }
   }
@@ -58,12 +74,18 @@ vi.mock("maplibre-gl", () => {
     setLngLat() {
       return this;
     }
-    addTo() {
+    addTo(map: { container: HTMLElement | null }) {
+      // Real MapLibre appends each marker's element into the map's DOM —
+      // faithfully reproduced here so focus-restoration's
+      // `document.body.contains(...)` check behaves the same in tests as in
+      // a real browser (Batch 5A-1a, Finding 7).
+      map.container?.appendChild(this.element);
       markerInstances.push(this);
       return this;
     }
     remove() {
       this.removed = true;
+      this.element.remove();
     }
     getElement() {
       return this.element;
@@ -280,5 +302,108 @@ describe("InvestorSearchClient — marker and Quick View synchronization (Batch 
     fireEvent.change(screen.getByLabelText("Maximum price ($)"), { target: { value: "150000" } });
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("InvestorSearchClient — Quick View marker/card focus restoration (Batch 5A-1a, Finding 7)", () => {
+  it("opening from a marker in Map view and closing returns focus to that exact marker element", async () => {
+    await renderClient();
+    fireEvent.click(screen.getByRole("button", { name: "Map" }));
+    await waitFor(() => expect(mapInstances).toHaveLength(1));
+    fireMapLoad();
+    await waitFor(() => expect(markerInstances.length).toBeGreaterThan(0));
+
+    const marker = markerFor("514 Maple Street")!;
+    fireEvent.click(marker.element);
+    const dialog = await screen.findByRole("dialog", { name: /514 Maple Street/ });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close quick view" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(document.activeElement).toBe(marker.element);
+  });
+
+  it("opening from a card in Split view (a marker for the same property also exists) closing returns focus to the card button, not the marker", async () => {
+    await renderClient();
+    fireEvent.click(screen.getByRole("button", { name: "Split" }));
+    await waitFor(() => expect(mapInstances).toHaveLength(1));
+    fireMapLoad();
+    await waitFor(() => expect(markerInstances.length).toBeGreaterThan(0));
+
+    const list = screen.getByRole("list", { name: "Search results list" });
+    const card = within(list).getByRole("heading", { name: "514 Maple Street" }).closest("article")!;
+    const cardTrigger = within(card).getByRole("button", { name: "Quick view" });
+    fireEvent.click(cardTrigger);
+    const dialog = await screen.findByRole("dialog", { name: /514 Maple Street/ });
+
+    const marker = markerFor("514 Maple Street")!;
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(document.activeElement).toBe(cardTrigger);
+    expect(document.activeElement).not.toBe(marker.element);
+    void dialog;
+  });
+
+  it("opening from a marker, then a filter change removes that property: focus falls back to the active view-mode button, not document.body", async () => {
+    await renderClient();
+    fireEvent.click(screen.getByRole("button", { name: "Map" }));
+    await waitFor(() => expect(mapInstances).toHaveLength(1));
+    fireMapLoad();
+    await waitFor(() => expect(markerInstances.length).toBeGreaterThan(0));
+
+    const willowMarker = markerFor("1206 Willow Bend")!; // $215,000
+    fireEvent.click(willowMarker.element);
+    await screen.findByRole("dialog", { name: /1206 Willow Bend/ });
+
+    fireEvent.change(screen.getByLabelText("Maximum price ($)"), { target: { value: "150000" } });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Map" }));
+  });
+
+  it("opening from a card, then switching to Map view (card no longer rendered) before closing: focus falls back to the active view-mode button", async () => {
+    await renderClient();
+    const card = screen.getByRole("heading", { name: "514 Maple Street" }).closest("article")!;
+    const cardTrigger = within(card).getByRole("button", { name: "Quick view" });
+    fireEvent.click(cardTrigger);
+    const dialog = await screen.findByRole("dialog", { name: /514 Maple Street/ });
+
+    fireEvent.click(screen.getByRole("button", { name: "Map" })); // card is no longer rendered once in Map view
+    await waitFor(() => expect(mapInstances).toHaveLength(1));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close quick view" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Map" }));
+  });
+});
+
+describe("InvestorSearchClient — responsive default view mounts the map exactly once (Batch 5A-2, Finding 4)", () => {
+  it("resolving to Split on a fresh desktop-width load triggers exactly one InvestorSearchMap/maplibregl.Map instantiation, never a mount-then-remount", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      await renderClient();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true"));
+      await waitFor(() => expect(mapInstances).toHaveLength(1));
+      // Give any further microtask/effect churn a turn, then confirm no second instance ever appears.
+      await new Promise((r) => setTimeout(r, 0));
+      expect(mapInstances).toHaveLength(1);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });

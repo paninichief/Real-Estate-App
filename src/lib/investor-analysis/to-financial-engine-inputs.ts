@@ -78,15 +78,32 @@ function deriveMonthlyAmountFromRentPercent(
 }
 
 /**
- * Combines two InvestorInputStatus values for a derived field. "default_assumption"
- * is treated as the most generic/least property-specific status, so the more
- * specific of the two is surfaced — in practice this means a derived
- * management-fee or vacancy-reserve dollar amount reports whatever status its
- * *rent* basis has (since the percentage itself is always a fixed default in
- * Milestone 4's rubric), which is the more meaningful thing to show the user.
+ * Batch 5A-3 corrective (Finding 3): a genuine "worst status wins" rank
+ * comparison for combining two `InvestorInputStatus` values into one derived
+ * status (management fee / vacancy reserve, both derived from rent × a
+ * percentage). The previous version only special-cased the percentage side
+ * being `"default_assumption"` and otherwise trusted the percentage's status
+ * unconditionally — e.g. a `"user_input"` percentage paired with a
+ * `"default_assumption"` (or even `"mock_estimate"`) rent silently reported
+ * the derived amount as `"user_input"`, discarding the weaker rent status
+ * entirely. `mock_estimate`/`default_assumption` are ranked as a tie (both
+ * already roll up to the same "estimate-based" bucket downstream, in
+ * `calculate-investor-financials.ts`), as are `not_available`/
+ * `insufficient_data`. On an exact rank tie, `a` (the percentage's status)
+ * is kept — deterministic, and unchanged from today's behavior for the
+ * common case where both sides already agree.
  */
+const INVESTOR_INPUT_STATUS_RANK: Record<InvestorInputStatus, number> = {
+  user_input: 0,
+  estimated: 1,
+  mock_estimate: 2,
+  default_assumption: 2,
+  not_available: 3,
+  insufficient_data: 3,
+};
+
 function combineDerivedStatus(a: InvestorInputStatus, b: InvestorInputStatus): InvestorInputStatus {
-  return a !== "default_assumption" ? a : b;
+  return INVESTOR_INPUT_STATUS_RANK[b] > INVESTOR_INPUT_STATUS_RANK[a] ? b : a;
 }
 
 /**

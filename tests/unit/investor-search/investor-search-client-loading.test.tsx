@@ -20,6 +20,10 @@ const emptyResponse: InvestorSearchResponse = {
   followUps: [],
   notices: [],
   emphasizedCategories: ["balanced_deal_quality"],
+  emphasisSignals: [
+    { category: null, source: "overall", weight: 0.4 },
+    { category: "balanced_deal_quality", source: "written_or_filter", weight: 0.6 },
+  ],
 };
 
 let pendingResolve: ((response: InvestorSearchResponse) => void) | undefined;

@@ -181,3 +181,103 @@ describe("toFinancialEngineInputs — default assumptions and mock estimates", (
     expect(provenance.hoa).toBe("user_input");
   });
 });
+
+describe("toFinancialEngineInputs — Batch 5A-3 Finding 3: derived management/vacancy provenance is a genuine worst-status combination", () => {
+  it("user-input rent + default-assumption management percentage reports default_assumption, not user_input", () => {
+    const property = buildProperty();
+    const profile = buildProfile({
+      expectedMonthlyRent: value(1500, "user_input"),
+      managementFeePercent: value(8, "default_assumption"),
+    });
+
+    const { inputs, provenance } = toFinancialEngineInputs(property, profile);
+
+    expect(inputs.propertyManagement).toBe(120); // 8% of 1500 — value unaffected by the status fix
+    expect(provenance.propertyManagement).toBe("default_assumption");
+  });
+
+  it("user-input rent + default-assumption vacancy percentage reports default_assumption, not user_input", () => {
+    const property = buildProperty();
+    const profile = buildProfile({
+      expectedMonthlyRent: value(1500, "user_input"),
+      vacancyRatePercent: value(5, "default_assumption"),
+    });
+
+    const { inputs, provenance } = toFinancialEngineInputs(property, profile);
+
+    expect(inputs.vacancyReserve).toBe(75); // 5% of 1500 — value unaffected by the status fix
+    expect(provenance.vacancyReserve).toBe("default_assumption");
+  });
+
+  it("default/mock rent + user-input percentage also reports the weaker status (reverse direction)", () => {
+    const property = buildProperty();
+    const profile = buildProfile({
+      expectedMonthlyRent: value(1500, "mock_estimate"),
+      managementFeePercent: value(8, "user_input"),
+      vacancyRatePercent: value(5, "user_input"),
+    });
+
+    const { inputs, provenance } = toFinancialEngineInputs(property, profile);
+
+    expect(inputs.propertyManagement).toBe(120);
+    expect(provenance.propertyManagement).toBe("mock_estimate");
+    expect(inputs.vacancyReserve).toBe(75);
+    expect(provenance.vacancyReserve).toBe("mock_estimate");
+  });
+
+  it("estimated mixed with user-input reports estimated (the weaker of the two)", () => {
+    const property = buildProperty();
+    const profile = buildProfile({
+      expectedMonthlyRent: value(1500, "estimated"),
+      managementFeePercent: value(8, "user_input"),
+    });
+
+    const { inputs, provenance } = toFinancialEngineInputs(property, profile);
+
+    expect(inputs.propertyManagement).toBe(120);
+    expect(provenance.propertyManagement).toBe("estimated");
+  });
+
+  it("final metric provenance reflects the corrected mixed case end-to-end", () => {
+    const property = buildProperty();
+    const profile = buildProfile({
+      expectedMonthlyRent: value(1500, "user_input"),
+      managementFeePercent: value(8, "default_assumption"),
+      vacancyRatePercent: value(5, "default_assumption"),
+    });
+
+    const { provenance } = toFinancialEngineInputs(property, profile);
+
+    // Both rent-derived expenses surface the weaker (rent-independent
+    // percentage's) status, not the stronger rent status — this is what
+    // ultimately feeds calculate-investor-financials.ts's provenance rollup
+    // for monthlyCashFlow/capRate/cashOnCashReturn.
+    expect(provenance.propertyManagement).toBe("default_assumption");
+    expect(provenance.vacancyReserve).toBe("default_assumption");
+    expect(provenance.monthlyRentalIncome).toBe("user_input");
+  });
+
+  it("value computation is numerically unchanged across every mixed-status case above", () => {
+    const property = buildProperty();
+    const cases: Array<[InvestorAnalysisValue<number>["status"], InvestorAnalysisValue<number>["status"]]> = [
+      ["user_input", "default_assumption"],
+      ["default_assumption", "user_input"],
+      ["mock_estimate", "user_input"],
+      ["estimated", "user_input"],
+      ["user_input", "user_input"],
+    ];
+
+    for (const [rentStatus, pctStatus] of cases) {
+      const profile = buildProfile({
+        expectedMonthlyRent: value(1500, rentStatus),
+        managementFeePercent: value(8, pctStatus),
+        vacancyRatePercent: value(5, pctStatus),
+      });
+
+      const { inputs } = toFinancialEngineInputs(property, profile);
+
+      expect(inputs.propertyManagement).toBe(120);
+      expect(inputs.vacancyReserve).toBe(75);
+    }
+  });
+});

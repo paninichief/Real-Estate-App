@@ -3,7 +3,7 @@ import type { InvestorFinancialMetricResult } from "@/lib/investor-analysis/calc
 import type { ScoreRange, ScoreStatus } from "@/types/scoring";
 import type { MatchScoreStatus } from "@/types/investor-search";
 import { StatusPill } from "./status-pill";
-import { INVESTOR_INPUT_STATUS_LABELS, SCORE_STATUS_LABELS, MATCH_SCORE_STATUS_LABELS } from "./labels";
+import { INVESTOR_INPUT_STATUS_LABELS, SCORE_STATUS_LABELS, MATCH_SCORE_STATUS_LABELS, FINANCIAL_METRIC_PROVENANCE_LABELS } from "./labels";
 
 /**
  * Honest value-rendering primitives for the investor-search result card
@@ -14,7 +14,16 @@ import { INVESTOR_INPUT_STATUS_LABELS, SCORE_STATUS_LABELS, MATCH_SCORE_STATUS_L
  * certain number.
  */
 
-/** A FinancialEngine metric result (`{status:"calculated",value}` or `{status:"unavailable",reason}`) — used for monthly cash flow, cap rate, cash-on-cash return, etc. */
+/**
+ * A FinancialEngine metric result (`{status:"calculated",value}` or
+ * `{status:"unavailable",reason}`) — used for monthly cash flow, cap rate,
+ * cash-on-cash return, etc. Batch 5A-1b (Finding 5): a "calculated" result
+ * carries its own rolled-up `provenance` (reused from
+ * `toFinancialEngineInputs`, never re-derived here), rendered as the same
+ * `StatusPill` convention `AssumptionValue` already uses — no separate prop
+ * needed, since the value and its honesty status travel together on the
+ * same `result` object.
+ */
 export function FinancialMetricValue({
   result,
   format,
@@ -23,7 +32,16 @@ export function FinancialMetricValue({
   format: (value: number) => string;
 }) {
   if (result.status === "calculated") {
-    return <span className="font-semibold tabular-nums text-navy-900 dark:text-white">{format(result.value)}</span>;
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <span className="font-semibold tabular-nums text-navy-900 dark:text-white">{format(result.value)}</span>
+        {result.provenance && (
+          <StatusPill tone={result.provenance === "estimate_based" ? "warning" : "neutral"}>
+            {FINANCIAL_METRIC_PROVENANCE_LABELS[result.provenance]}
+          </StatusPill>
+        )}
+      </span>
+    );
   }
   return <span className="text-sm text-ink-600 dark:text-ink-400">Not available</span>;
 }

@@ -21,7 +21,15 @@ export function ViewModeToggle({
   onChange: (mode: InvestorSearchViewMode) => void;
 }) {
   return (
-    <div role="group" aria-label="Result view" className="inline-flex rounded-md border border-border-subtle">
+    <div
+      // Batch 5A-1a: stable lookup target for InvestorSearchClient's
+      // Quick View focus-restoration fallback (unconditionally rendered in
+      // every view mode, unlike a card/marker trigger which can disappear).
+      id="investor-search-view-mode-toggle"
+      role="group"
+      aria-label="Result view"
+      className="inline-flex rounded-md border border-border-subtle"
+    >
       {VIEW_MODES.map(({ mode, label }, index) => (
         <button
           key={mode}

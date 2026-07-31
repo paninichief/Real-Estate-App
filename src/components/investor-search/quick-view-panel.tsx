@@ -207,6 +207,8 @@ export function QuickViewPanel({ result, onClose }: { result: InvestorSearchResu
 
         <section aria-label="Quick numbers" className="border-t border-border-subtle pt-4">
           <h3 className="text-xs font-medium uppercase tracking-wide text-ink-400">Quick numbers</h3>
+          {/* Batch 5A-1b (Finding 5): one shared disclosure sentence for the whole panel — never repeated per metric; each metric's own provenance pill (via FinancialMetricValue) carries the specific detail. */}
+          <p className="mt-1 text-xs text-ink-400">Financial metrics may use mock estimates and default assumptions.</p>
           <dl className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <dt className="text-xs text-ink-400">Expected monthly rent</dt>
