@@ -164,11 +164,31 @@ describe("QuickViewPanel — displayed fields", () => {
     expect(screen.getByText(`Scoring rubric version: ${result.rubricVersion}`)).toBeInTheDocument();
   });
 
-  it("links to the existing general property route, and never creates an /investor route", async () => {
+  it("links to the existing general property route via the unchanged 'View full property details' link", async () => {
     const result = await resultFor("prop-oak-812");
     render(<QuickViewPanel result={result} onClose={vi.fn()} />);
     const link = screen.getByRole("link", { name: "View full property details" });
     expect(link).toHaveAttribute("href", "/property/prop-oak-812");
+  });
+
+  it("CP6: also renders a 'View Full Investor Analysis' link, pointing to the dedicated investor-analysis route", async () => {
+    const result = await resultFor("prop-oak-812");
+    render(<QuickViewPanel result={result} onClose={vi.fn()} />);
+    const link = screen.getByRole("link", { name: "View Full Investor Analysis" });
+    expect(link).toHaveAttribute("href", "/property/prop-oak-812/investor");
+  });
+
+  it("CP6: both links render together, with distinct accessible names, and neither replaces the other", async () => {
+    const result = await resultFor("prop-oak-812");
+    render(<QuickViewPanel result={result} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog");
+
+    const investorLink = within(dialog).getByRole("link", { name: "View Full Investor Analysis" });
+    const propertyLink = within(dialog).getByRole("link", { name: "View full property details" });
+
+    expect(investorLink).not.toBe(propertyLink);
+    expect(investorLink).toHaveAttribute("href", "/property/prop-oak-812/investor");
+    expect(propertyLink).toHaveAttribute("href", "/property/prop-oak-812");
   });
 
   it("shows an 'Estimate-based' provenance pill next to a calculated financial metric that relies on mock/default profile inputs (Batch 5A-1b, Finding 5)", async () => {

@@ -282,9 +282,22 @@ export function QuickViewPanel({ result, onClose }: { result: InvestorSearchResu
 
         <div className="mt-auto flex flex-col gap-3 border-t border-border-subtle pt-4">
           <p className="text-xs text-ink-400">Scoring rubric version: {rubricVersion}</p>
+          {/*
+           * Milestone 4 Part 3, CP6: two distinct CTAs, styled with clearly different emphasis so they can never be
+           * mistaken for each other — "View Full Investor Analysis" (primary, solid) goes to the new dedicated
+           * investor-analysis route (Part 3); "View full property details" (secondary, outline) is the existing,
+           * unmodified general-property link (label and href both untouched). No new navigation state, URL-state,
+           * calculation, or persistence is introduced here — both are plain `next/link` navigations.
+           */}
+          <Link
+            href={`/property/${property.id}/investor`}
+            className="inline-block rounded-md bg-navy-900 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-navy-800 dark:bg-gold-500 dark:text-navy-950 dark:hover:bg-gold-400"
+          >
+            View Full Investor Analysis
+          </Link>
           <Link
             href={`/property/${property.id}`}
-            className="inline-block rounded-md bg-navy-900 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-navy-800 dark:bg-gold-500 dark:text-navy-950 dark:hover:bg-gold-400"
+            className="inline-block rounded-md border border-border-subtle px-4 py-2 text-center text-sm font-semibold text-navy-900 hover:bg-surface-muted dark:text-white"
           >
             View full property details
           </Link>
