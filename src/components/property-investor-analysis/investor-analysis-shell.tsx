@@ -81,6 +81,18 @@ export function InvestorAnalysisShell({ headerContent, topSummary, offMarketBann
 
   useEffect(() => {
     if (pendingFocusSectionId === null) return;
+    // CP7 defensive fix: if the pending request refers to a section that isn't in `sections` at all, it can never
+    // resolve (no heading for it will ever mount) — clear it immediately rather than leaving it dangling, which
+    // would otherwise re-run this effect forever on every future `expandedSections` change and hit the same early
+    // return below. `sections` is effectively static per page load today, so this branch is not reachable via any
+    // current code path — purely defensive, in case a future checkpoint ever makes it dynamic. Deferred via
+    // `queueMicrotask`, not called synchronously as the effect's only action — this project's lint config
+    // (react-hooks/set-state-in-effect) flags a setState call that isn't preceded by a real side effect in the
+    // same branch; investor-search-client.tsx's own analogous deferred-clear effect uses the identical pattern.
+    if (!sections.some((section) => section.id === pendingFocusSectionId)) {
+      queueMicrotask(() => setPendingFocusSectionId(null));
+      return;
+    }
     // 3. Wait until React has committed the expansion AND the target heading is mounted — gates on both the real
     // state (not an assumption about batching) and the ref itself, so this is correct even if a future section's
     // content becomes conditionally rendered. Re-runs automatically (this effect is keyed on both dependencies)
@@ -94,7 +106,7 @@ export function InvestorAnalysisShell({ headerContent, topSummary, offMarketBann
     heading.scrollIntoView?.({ block: "start" }); // 4. scroll the heading into view
     heading.focus(); // 5. move keyboard focus to that heading
     setPendingFocusSectionId(null); // clear the pending request now that it has succeeded
-  }, [pendingFocusSectionId, expandedSections]);
+  }, [pendingFocusSectionId, expandedSections, sections]);
 
   return (
     <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">

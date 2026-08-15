@@ -193,3 +193,52 @@ describe("InvestorAnalysisShell — shell boundary", () => {
     expect(sectionToggle("Section B")).toHaveAttribute("aria-expanded", "false");
   });
 });
+
+describe("InvestorAnalysisShell — CP7: many-section ID uniqueness (test-coverage cleanup)", () => {
+  it("renders all 13 real Full Investor Analysis section ids as SectionShell instances with unique heading and content element ids", () => {
+    // The exact 13 approved section ids (Milestone 4 Part 3 CP5), constructed here synthetically — isolated from
+    // any real assembled data — to empirically prove SectionShell's deterministic `${id}-heading`/`${id}-content`
+    // ID derivation never collides at the real, full 13-section count (CP3 review's own flagged coverage gap).
+    const thirteenIds = [
+      "financial-performance",
+      "pricing-comparables",
+      "risk-analysis",
+      "neighborhood-market",
+      "rental-leasing-outlook",
+      "appreciation-resale",
+      "property-condition",
+      "renovation-analysis",
+      "future-strategies",
+      "section-8",
+      "environmental-risk",
+      "data-sources",
+      "assumptions",
+    ];
+    const sections: AnalysisSectionDefinition[] = thirteenIds.map((id) => ({
+      id,
+      label: id,
+      content: <p>{`content for ${id}`}</p>,
+    }));
+
+    const { container } = render(<InvestorAnalysisShell topSummary={<p>Top summary</p>} sections={sections} />);
+
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    expect(headings).toHaveLength(13);
+    const headingIds = headings.map((h) => h.id);
+    expect(new Set(headingIds).size).toBe(13); // no collision
+    expect(headingIds).toEqual(thirteenIds.map((id) => `${id}-heading`));
+
+    // The content regions (siblings of each heading's <section>) are equally unique, and each `aria-controls`
+    // correctly points to its own section's real content id — not a shared or colliding one.
+    const contentDivs = Array.from(container.querySelectorAll<HTMLElement>("section > div[id]"));
+    expect(contentDivs).toHaveLength(13);
+    const contentIds = contentDivs.map((d) => d.id);
+    expect(new Set(contentIds).size).toBe(13);
+    expect(contentIds).toEqual(thirteenIds.map((id) => `${id}-content`));
+
+    thirteenIds.forEach((id) => {
+      const button = within(screen.getByRole("heading", { level: 2, name: id })).getByRole("button");
+      expect(button).toHaveAttribute("aria-controls", `${id}-content`);
+    });
+  });
+});

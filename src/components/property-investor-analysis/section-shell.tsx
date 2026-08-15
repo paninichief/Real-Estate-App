@@ -26,10 +26,13 @@ export interface SectionShellProps {
  * the accessibility tree and the tab order by the browser itself, never
  * reachable by keyboard or focusable, while still existing as a real DOM
  * node that `aria-controls` can legitimately point to even while collapsed.
- * `role="region"` is deliberately omitted here — WAI-ARIA APG's own guidance
- * for accordions with many panels (this page has 13) is to skip the region
- * role to avoid landmark-navigation clutter; `aria-labelledby` alone still
- * associates the content with its heading.
+ * `role="region"` is deliberately omitted here (CP7 correction: not a literal
+ * WAI-ARIA APG mandate, as an earlier version of this comment overstated —
+ * the general, widely-recognized best practice of skipping the region role
+ * on a large number of repetitive panels, like this page's 13, to avoid
+ * landmark-navigation clutter); `aria-labelledby` alone still associates the
+ * content with its heading, and heading-based navigation remains the primary,
+ * fully-functional way to reach each section.
  *
  * `headingRef` lets the owning shell capture this section's `<h2>` so it can
  * move focus to it after a nav/selector click — the heading carries

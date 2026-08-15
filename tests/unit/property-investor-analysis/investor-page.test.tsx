@@ -44,12 +44,13 @@ describe("InvestorAnalysisPage — analysis_unavailable", () => {
 
     await renderPage("prop-maple-514");
 
-    // Real property facts, not a placeholder.
-    expect(screen.getByText("514 Maple Street, Detroit, MI 48214")).toBeInTheDocument();
+    // Real property facts, not a placeholder — CP7: the address is this route's page-level h1 in EVERY rendered
+    // state, including this one (previously this branch had no h1 at all — a CP5 review finding, corrected here).
+    expect(screen.getByRole("heading", { level: 1, name: "514 Maple Street, Detroit, MI 48214" })).toBeInTheDocument();
     expect(screen.getByText(/Listing status: Active listing/)).toBeInTheDocument();
 
     // The honest gap notice.
-    expect(screen.getByText("Investor Analysis unavailable")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Investor Analysis unavailable" })).toBeInTheDocument();
     expect(screen.getByText(/investment-profile data required/)).toBeInTheDocument();
 
     // The full 13-section shell never renders — no section headings, no nav, no top summary/category grid content.

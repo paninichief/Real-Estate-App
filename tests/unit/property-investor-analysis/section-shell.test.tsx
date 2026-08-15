@@ -145,4 +145,32 @@ describe("SectionShell — heading focusability", () => {
     expect(captured).not.toBeNull();
     expect(captured).toBe(screen.getByRole("heading", { level: 2, name: "Test Section" }));
   });
+
+  it("CP7: from a programmatically-focused heading, the disclosure button is the natural next Tab stop, with no other tabbable element in between", () => {
+    // jsdom implements no layout/focus-traversal engine, so a real Tab keypress cannot be simulated here without
+    // @testing-library/user-event, which isn't installed (CP7: no new package installed for this). Instead, this
+    // proves the same fact analytically, the way native Tab order actually works: the heading carries
+    // tabIndex={-1} (asserted above, so it's skipped entirely by real Tab traversal), and the SAME
+    // `FOCUSABLE_SELECTOR` pattern this codebase already uses elsewhere (quick-view-panel.tsx's own focus trap)
+    // finds exactly one real tab stop inside the section — the toggle button — confirming it, not some other
+    // interactive element, is what a real Tab press would land on next.
+    const FOCUSABLE_SELECTOR = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+    const { container } = render(
+      <SectionShell id="test-section" title="Test Section" isExpanded={true} onToggle={vi.fn()}>
+        <p>Body content</p>
+      </SectionShell>,
+    );
+
+    const heading = screen.getByRole("heading", { level: 2, name: "Test Section" });
+    heading.focus();
+    expect(document.activeElement).toBe(heading);
+
+    const focusable = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+    expect(focusable).toHaveLength(1);
+    const button = screen.getByRole("button", { name: "Test Section" });
+    expect(focusable[0]).toBe(button);
+    // The button is a DOM descendant of the heading (`<h2><button>...`), which is exactly why it's the next
+    // tabbable node once the (tab-order-skipped) heading itself is passed — not merely adjacent by coincidence.
+    expect(heading.contains(button)).toBe(true);
+  });
 });
