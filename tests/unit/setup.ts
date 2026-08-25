@@ -9,3 +9,23 @@ import { cleanup } from "@testing-library/react";
 afterEach(() => {
   cleanup();
 });
+
+// jsdom implements no `window.matchMedia` at all (Batch 5A-2, Finding 4:
+// investor-search-client.tsx's responsive view-mode default is the first
+// thing in this codebase to need it). Defaults to `matches: false` ("not
+// desktop-width") so every existing test's baseline behavior — which never
+// cared about this — is completely unaffected; tests that specifically need
+// to simulate a desktop-width viewport override `window.matchMedia`
+// per-test via `vi.spyOn`/direct reassignment.
+if (typeof window !== "undefined" && !window.matchMedia) {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}

@@ -32,6 +32,7 @@ function computeLastUpdatedAt(raw: RawPropertyFixture): string {
     raw.yearBuilt,
     raw.price,
     raw.listingStatus,
+    raw.occupancyStatus,
   ].flatMap((sourceValues) => sourceValues.map((sv) => sv.retrievedAt));
 
   return timestamps.sort().at(-1) ?? new Date(0).toISOString();
@@ -49,6 +50,10 @@ function buildNormalizedProperty(raw: RawPropertyFixture): NormalizedProperty {
     yearBuilt: resolveSourceValues(raw.yearBuilt),
     price: resolveSourceValues(raw.price),
     listingStatus: resolveSourceValues(raw.listingStatus),
+    // Milestone 4 Part 2 Batch 1A (section C): an honest MOCK fact — empty
+    // for most fixtures (resolves to a genuine "not_available" status),
+    // populated for a limited subset. Never a live/verified occupancy check.
+    occupancyStatus: resolveSourceValues(raw.occupancyStatus),
     lastUpdatedAt: computeLastUpdatedAt(raw),
   };
 }
