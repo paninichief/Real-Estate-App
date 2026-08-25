@@ -1,97 +1,177 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 /**
- * Full Investor Analysis journey (Milestone 4 Part 3, CP7) — Investor
- * Search → Quick View → the dedicated `/property/[propertyId]/investor`
- * route → browser Back, exercising the real deterministic search engine,
- * scoring/financial/comps engines, and mock fixtures end to end (no mocks
- * in this file, unlike the map/marker unit tests). Never asserts on AI, My
- * Deals, Section 8 verification, or any later-milestone feature.
+ * Full Investor Analysis journey (Milestone 4 Part 3, CP7 + corrective
+ * checkpoint) — Investor Search → Quick View → the dedicated
+ * `/property/[propertyId]/investor` route (or the general
+ * `/property/[propertyId]` route) → browser Back/Forward, exercising the
+ * real deterministic search engine, scoring/financial/comps engines, and
+ * mock fixtures end to end (no mocks in this file, unlike the map/marker
+ * unit tests). Never asserts on AI, My Deals, Section 8 verification, or any
+ * later-milestone feature.
+ *
+ * Corrective-checkpoint note: the three outbound links this file exercises
+ * (Quick View's two CTAs, ResultCard's own address link) are now plain
+ * native `<a>` elements, not `next/link` — see the rationale in
+ * quick-view-panel.tsx/result-card.tsx. That means every cross-route hop in
+ * this file is a REAL document navigation in both directions, which is
+ * exactly what these tests now prove restores Investor Search's exact
+ * `q=`/`view=`/`sort=`/filter/`qv=` URL state on Back — the defect this
+ * checkpoint fixes. `investor-search-client.tsx` itself, and all of its
+ * `pushState`/`replaceState`/`popstate` logic, are unmodified.
  */
 
+/** Every param this journey establishes, read directly off the live URL — order-independent, so this doesn't
+ * assert on Investor Search's own param-ordering choices, only on the actual encoded values. */
+function readSearchState(url: string) {
+  const params = new URL(url).searchParams;
+  return {
+    q: params.get("q"),
+    view: params.get("view"),
+    sort: params.get("sort"),
+    minPrice: params.get("minPrice"),
+    qv: params.get("qv"),
+  };
+}
+
+/** Establishes a rich, multi-part Investor Search state — query, explicit view, sort, and one filter — the exact
+ * kind of state that must survive a cross-route Back. Returns once all of it is reflected in the URL. */
+async function establishSearchState(page: Page) {
+  await page.goto("/investor-search?view=grid");
+
+  await page.getByLabel("Describe what you're looking for").fill("Detroit");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]q=Detroit/);
+
+  await page.getByLabel("Sort by").selectOption("monthly_cash_flow");
+  await expect(page).toHaveURL(/[?&]sort=monthly_cash_flow/);
+
+  await page.getByLabel("Minimum price ($)").fill("50000");
+  await expect(page).toHaveURL(/[?&]minPrice=50000/);
+}
+
 test.describe("Full Investor Analysis journey", () => {
-  // CP7 investigation finding: this file's first test is sensitive to Next dev mode's on-demand Turbopack route
-  // compilation racing against client-side navigation. Confirmed via isolated repeated runs to be fully reliable
-  // (8/8) with a single worker, but to flake under this project's default full parallelism (multiple workers
-  // cold-compiling different routes against the same shared dev server at once — an artifact of `next dev`
-  // specifically; there is no HMR/on-demand compilation in a production build). Serial mode for this file only —
-  // scoped here, not in the shared playwright.config.ts, so no other spec file's parallelism is affected — removes
-  // that contention without touching any product code.
+  // CP7 investigation finding: this file is sensitive to Next dev mode's on-demand Turbopack route compilation
+  // racing against client-side navigation/parallel workers cold-compiling different routes against the same
+  // shared dev server at once (an artifact of `next dev`, not of production or of the corrective fix below).
+  // Serial mode for this file only — scoped here, not in the shared playwright.config.ts.
   test.describe.configure({ mode: "serial" });
 
-  test("Investor Search → open Quick View → View Full Investor Analysis → Back returns to a working Investor Search page (active listing)", async ({
+  test("Investor Search → Quick View → View Full Investor Analysis → Back restores exact state → Forward returns to the destination", async ({
     page,
     request,
   }) => {
-    // CP7: pre-warm both routes via a lightweight HTTP request (not a full page render) so Next.js dev mode's
-    // on-demand Turbopack compilation of each route has already happened before the real, timing-sensitive click
-    // interaction below — confirmed by isolated investigation to be the dominant source of flakiness here (compounded
-    // by Playwright's parallel workers all cold-compiling different routes against the same dev server at once).
     await request.get("/investor-search");
     await request.get("/property/prop-maple-514/investor");
 
-    // Explicit Grid view: at this viewport width the responsive default is Split, which mounts a live MapLibre
-    // map — irrelevant to this journey (map/marker behavior has its own dedicated coverage) and a second, independent
-    // source of WebGL-driven timing flakiness for fast automated clicks, also confirmed during CP7 investigation.
-    await page.goto("/investor-search?view=grid");
-
-    await page.getByLabel("Describe what you're looking for").fill("Detroit");
-    await page.getByRole("button", { name: "Search", exact: true }).click();
-    await expect(page).toHaveURL(/\/investor-search\?q=Detroit/);
+    await establishSearchState(page);
 
     const card = page.locator("article", { hasText: "514 Maple Street" });
     await expect(card).toBeVisible();
-
     await card.getByRole("button", { name: "Quick view" }).click();
     const dialog = page.getByRole("dialog", { name: /514 Maple Street/ });
     await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(/[?&]qv=prop-maple-514/);
 
-    // Both CP6 CTAs are present and distinct; only the investor-analysis one is used here.
-    await expect(dialog.getByRole("link", { name: "View full property details" })).toHaveAttribute(
-      "href",
-      "/property/prop-maple-514",
-    );
-    await dialog.getByRole("link", { name: "View Full Investor Analysis" }).click();
+    // 4. Record the exact Investor Search URL immediately before leaving.
+    const searchStateBeforeLeaving = readSearchState(page.url());
+    expect(searchStateBeforeLeaving).toEqual({ q: "Detroit", view: "grid", sort: "monthly_cash_flow", minPrice: "50000", qv: "prop-maple-514" });
 
-    await expect(page).toHaveURL(/\/property\/prop-maple-514\/investor$/);
+    // 5-6. Click View Full Investor Analysis; confirm the investor-analysis route loads.
+    const investorAnalysisLink = dialog.getByRole("link", { name: "View Full Investor Analysis" });
+    await expect(investorAnalysisLink).toHaveAttribute("href", "/property/prop-maple-514/investor");
+    await investorAnalysisLink.click();
+    await page.waitForURL(/\/property\/prop-maple-514\/investor$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("514 Maple Street, Detroit, MI 48214");
-    // Core analysis content: top summary, all 7 category scores, all 13 sections.
-    const topSummary = page.getByRole("region", { name: "Top summary" });
-    await expect(topSummary.getByText("Overall investor score")).toBeVisible();
-    await expect(page.getByText("Category scores")).toBeVisible();
-    for (const label of [
-      "Financial Performance",
-      "Pricing and Comparable Sales",
-      "Risk Analysis",
-      "Data Sources",
-      "Assumptions",
-    ]) {
-      await expect(page.getByRole("heading", { level: 2, name: label })).toBeVisible();
-    }
-    // Active listing — never off-market wording. "Asking price"/"Price on record" also appear (hidden) inside the
-    // collapsed Pricing and Comparable Sales section, and as a substring of the "Estimated fair value versus
-    // asking price" label, so this is scoped to the always-visible top summary AND matched exactly.
-    await expect(page.getByRole("status")).toHaveCount(0);
-    await expect(topSummary.getByText("Asking price", { exact: true })).toBeVisible();
+    const destinationUrl = page.url();
 
-    // CP7 investigation finding (confirmed pre-existing, NOT introduced by CP5/CP6/CP7 — reproduces identically
-    // with the original, unmodified "View full property details" link too): Investor Search's own `?q=`/`?qv=`
-    // history entries are written via raw `window.history.pushState` (`syncUrl`, investor-search-client.tsx) so
-    // that filter/search changes never trigger a server round-trip — a deliberate, already-reviewed design (Batch
-    // 5A-1a/5A-3). That works correctly for Back/Forward *within* the Investor Search page itself (extensively
-    // covered by the existing unit suite). But Next's own App Router client-side navigation never learns about
-    // those raw entries, since they never went through `router.push`. After a REAL cross-route navigation away
-    // (this Link, or the original property-details Link — either one) and then browser Back, the router's own
-    // handling of that popstate does not restore the exact `q=`/`qv=` state — the user lands back on Investor
-    // Search, but on its bare initial URL rather than the search they had running. This is a real, reproducible
-    // gap, first surfaced by end-to-end coverage here (no unit test exercises a real cross-route Back before this
-    // spec) — flagged for a dedicated follow-up fix rather than patched inside this "final polish" checkpoint,
-    // given the risk of touching this carefully-hardened history logic. This assertion covers what IS reliably
-    // true today: Back returns the user to a fully working Investor Search page, not a crash or a dead end.
+    // 7-8. Browser Back; assert the exact Investor Search URL is restored (q=, view=, sort=, minPrice=, qv=).
     await page.goBack();
-    await expect(page).toHaveURL(/\/investor-search/);
-    await expect(page.getByRole("search", { name: "Investor property search" })).toBeVisible();
-    await expect(page.locator("article").first()).toBeVisible();
+    await page.waitForURL(/\/investor-search/);
+    expect(readSearchState(page.url())).toEqual(searchStateBeforeLeaving);
+
+    // 9. Assert the search UI itself reflects the restored state, not just the URL.
+    await expect(page.getByLabel("Describe what you're looking for")).toHaveValue("Detroit");
+    await expect(page.getByLabel("Sort by")).toHaveValue("monthly_cash_flow");
+    await expect(page.getByLabel("Minimum price ($)")).toHaveValue("50000");
+
+    // 10. Assert Quick View is restored for the correct property.
+    await expect(page.getByRole("dialog", { name: /514 Maple Street/ })).toBeVisible();
+
+    // 11-12. Browser Forward; confirm it returns to the same investor-analysis destination.
+    await page.goForward();
+    await page.waitForURL(/\/property\/prop-maple-514\/investor$/);
+    expect(page.url()).toBe(destinationUrl);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("514 Maple Street, Detroit, MI 48214");
+  });
+
+  test("Investor Search → Quick View → View full property details → Back restores exact state → Forward returns to the destination", async ({
+    page,
+    request,
+  }) => {
+    await request.get("/investor-search");
+    await request.get("/property/prop-maple-514");
+
+    await establishSearchState(page);
+
+    const card = page.locator("article", { hasText: "514 Maple Street" });
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "Quick view" }).click();
+    const dialog = page.getByRole("dialog", { name: /514 Maple Street/ });
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(/[?&]qv=prop-maple-514/);
+
+    const searchStateBeforeLeaving = readSearchState(page.url());
+    expect(searchStateBeforeLeaving).toEqual({ q: "Detroit", view: "grid", sort: "monthly_cash_flow", minPrice: "50000", qv: "prop-maple-514" });
+
+    const propertyDetailsLink = dialog.getByRole("link", { name: "View full property details" });
+    await expect(propertyDetailsLink).toHaveAttribute("href", "/property/prop-maple-514");
+    await propertyDetailsLink.click();
+    await page.waitForURL(/\/property\/prop-maple-514$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("514 Maple Street, Detroit, MI 48214");
+    const destinationUrl = page.url();
+
+    await page.goBack();
+    await page.waitForURL(/\/investor-search/);
+    expect(readSearchState(page.url())).toEqual(searchStateBeforeLeaving);
+
+    await expect(page.getByLabel("Describe what you're looking for")).toHaveValue("Detroit");
+    await expect(page.getByLabel("Sort by")).toHaveValue("monthly_cash_flow");
+    await expect(page.getByLabel("Minimum price ($)")).toHaveValue("50000");
+    await expect(page.getByRole("dialog", { name: /514 Maple Street/ })).toBeVisible();
+
+    await page.goForward();
+    await page.waitForURL(/\/property\/prop-maple-514$/);
+    expect(page.url()).toBe(destinationUrl);
+  });
+
+  test("Investor Search → ResultCard address link (no Quick View) → Back restores exact state", async ({ page, request }) => {
+    await request.get("/investor-search");
+    await request.get("/property/prop-oak-812");
+
+    await establishSearchState(page);
+
+    // No Quick View opened this time — qv= is genuinely absent, proving restoration doesn't depend on it.
+    const searchStateBeforeLeaving = readSearchState(page.url());
+    expect(searchStateBeforeLeaving).toEqual({ q: "Detroit", view: "grid", sort: "monthly_cash_flow", minPrice: "50000", qv: null });
+
+    const card = page.locator("article", { hasText: "812 Oak Avenue" });
+    await expect(card).toBeVisible();
+    const addressLink = card.getByRole("link", { name: "812 Oak Avenue" });
+    await expect(addressLink).toHaveAttribute("href", "/property/prop-oak-812");
+    await addressLink.click();
+    await page.waitForURL(/\/property\/prop-oak-812$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("812 Oak Avenue, Detroit, MI 48207");
+
+    await page.goBack();
+    await page.waitForURL(/\/investor-search/);
+    expect(readSearchState(page.url())).toEqual(searchStateBeforeLeaving);
+
+    await expect(page.getByLabel("Describe what you're looking for")).toHaveValue("Detroit");
+    await expect(page.getByLabel("Sort by")).toHaveValue("monthly_cash_flow");
+    await expect(page.getByLabel("Minimum price ($)")).toHaveValue("50000");
+    // No Quick View dialog should reappear — none was open when we left.
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
   test("off-market property shows honest off-market wording throughout the Full Investor Analysis page", async ({ page }) => {

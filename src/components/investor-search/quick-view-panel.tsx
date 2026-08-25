@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import Link from "next/link";
 import type { InvestorSearchResult } from "@/types/investor-search";
 import type { PropertyType } from "@/types/property";
 import { formatCurrency, formatPercent } from "@/lib/deal-analyzer/format";
@@ -286,21 +285,32 @@ export function QuickViewPanel({ result, onClose }: { result: InvestorSearchResu
            * Milestone 4 Part 3, CP6: two distinct CTAs, styled with clearly different emphasis so they can never be
            * mistaken for each other — "View Full Investor Analysis" (primary, solid) goes to the new dedicated
            * investor-analysis route (Part 3); "View full property details" (secondary, outline) is the existing,
-           * unmodified general-property link (label and href both untouched). No new navigation state, URL-state,
-           * calculation, or persistence is introduced here — both are plain `next/link` navigations.
+           * unmodified general-property link (label and href both untouched).
+           *
+           * CP-corrective (cross-route Back/state-restoration fix): plain native `<a>` elements, not `next/link`,
+           * deliberately — Investor Search synchronizes its own URL (q=/qv=/filters/sort/view) via raw
+           * `window.history.pushState`/`replaceState` (investor-search-client.tsx, untouched by this fix). A
+           * client-side `<Link>` transition away from this page copies Next's own internal router-tree/canonical-URL
+           * bookkeeping forward from the very first real navigation to this page, never refreshing it for any of
+           * those raw-pushed URLs — so a later cross-route browser Back restores that stale bookkeeping instead of
+           * the actual Investor Search state the user left. A normal document navigation here sidesteps Next's
+           * client router entirely for this one hop (in both directions), so the browser's own native history
+           * restores the exact URL/state on Back. This intentionally trades the SPA transition for reliable
+           * Back/Forward on this specific search-to-property hop — no new navigation state, URL-state, calculation,
+           * or persistence is introduced.
            */}
-          <Link
+          <a
             href={`/property/${property.id}/investor`}
             className="inline-block rounded-md bg-navy-900 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-navy-800 dark:bg-gold-500 dark:text-navy-950 dark:hover:bg-gold-400"
           >
             View Full Investor Analysis
-          </Link>
-          <Link
+          </a>
+          <a
             href={`/property/${property.id}`}
             className="inline-block rounded-md border border-border-subtle px-4 py-2 text-center text-sm font-semibold text-navy-900 hover:bg-surface-muted dark:text-white"
           >
             View full property details
-          </Link>
+          </a>
         </div>
       </div>
     </div>

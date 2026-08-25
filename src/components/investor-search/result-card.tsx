@@ -1,4 +1,3 @@
-import Link from "next/link";
 import type { InvestorSearchResult, InvestorSearchViewMode } from "@/types/investor-search";
 import type { PropertyPhoto, PropertyType } from "@/types/property";
 import { PropertyCardThumbnail } from "@/components/property/property-card-thumbnail";
@@ -76,9 +75,18 @@ export function ResultCard({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 id={headingId} className="font-display text-lg font-semibold text-navy-900 dark:text-white">
-                <Link href={`/property/${property.id}`} className="hover:underline">
+                {/*
+                 * CP-corrective (cross-route Back/state-restoration fix): a plain native `<a>`, not `next/link` —
+                 * see the identical, fuller rationale in quick-view-panel.tsx. Leaving Investor Search via a
+                 * client-side transition copies Next's own router bookkeeping forward from this page's first real
+                 * navigation without ever refreshing it for the raw pushState URLs this page writes itself, so a
+                 * later cross-route Back restores that stale bookkeeping instead of the real search state. A plain
+                 * document navigation removes Next's client router from this hop entirely, so native browser
+                 * history restores the exact URL/state on Back.
+                 */}
+                <a href={`/property/${property.id}`} className="hover:underline">
                   {address?.line1 ?? "Address not available"}
-                </Link>
+                </a>
               </h3>
               <p className="text-sm text-ink-600 dark:text-ink-400">
                 {address ? `${address.city}, ${address.state} ${address.zip}` : NOT_AVAILABLE}
